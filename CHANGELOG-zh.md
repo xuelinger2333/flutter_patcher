@@ -23,6 +23,22 @@
   `cupertino_icons`），就以 `PATCH_FAILED: Directory listing failed` 失败。
 - 现在：这类包原样携带，不含代码。
 
+### 依赖的库文件以注解开头时 `patch` 失败
+
+**修复** · CLI · 2026-11-27 · flutter_patcher 1.1.3
+
+- 之前：需要携带依赖的字节码补丁，只要依赖里有库文件在 `library` 或 `import` 行之前写了注解（`@internal library;`，riverpod 3.1
+  就有），就以 `PATCH_TOOL_FAILED: Module still imports the original application package` 失败。
+- 现在：这类库文件的导入与其他文件一样处理。
+
+### 网络失败时 `build` 和 `patch` 使用了旧的工具列表
+
+**变更** · CLI · 2026-11-27 · flutter_patcher 1.1.3
+
+- 之前：无法下载制品索引时，`build` 和 `patch` 打印 `WARNING: ARTIFACT_CHECK_SKIPPED`，然后用本机缓存的索引继续。
+  宿主可能是用已经修复过的旧工具构建的，修复到不了它。
+- 现在：以 `ARTIFACT_INDEX_UNREACHABLE` 失败。能构建成功的宿主，用的一定是当前工具。`--offline` 仍使用缓存的索引。
+
 ## 1.1.2
 
 1.1.2 支持 Flutter 3.50.0 和 3.50.1；可以把宿主构建成 Android App Bundle，即 Google Play 收的包格式；宿主代码也可以在运行时构造 `IconData`。

@@ -552,7 +552,9 @@ class ArtifactStore {
     try {
       index = await _index();
     } on Failure {
-      return; // No index, as offline: the release the host recorded.
+      // Offline with no cached index: the release the host recorded.
+      if (!downloads.offline) rethrow;
+      return;
     }
     final entry = (index['flutter'] as Map)[version];
     final releases = entry is Map ? entry['releases'] as Map : const {};
@@ -606,8 +608,9 @@ class ArtifactStore {
     ]);
   }
 
-  /// The index, fetched when online; a cached copy serves offline runs and
-  /// an unreachable index.
+  /// The index: the published one when online, the cached copy of it when
+  /// offline. An index that cannot be read fails the command, for the cached
+  /// one may name tools that have since been fixed.
   Future<Map<String, dynamic>> _index() async {
     final key = sha256.convert(utf8.encode(index.toString())).toString();
     final cache = p.join(root, 'index', '$key.json');
@@ -625,10 +628,14 @@ class ArtifactStore {
         await File(staging).renameRetry(cache);
       } catch (error) {
         if (await File(staging).exists()) await File(staging).delete();
-        if (!await File(cache).exists()) rethrow;
-        stderr.writeln(
-          'WARNING: ARTIFACT_CHECK_SKIPPED: using the cached '
-          'artifact index; cannot read $index ($error)',
+        if (error is! Failure || error.code != 'ENGINE_ARTIFACT_MISSING') {
+          rethrow;
+        }
+        throw Failure(
+          'ARTIFACT_INDEX_UNREACHABLE',
+          'Cannot read the artifact index $index (${error.message}). '
+              'Check the network and run again; --offline uses the index '
+              'cached on this machine.',
         );
       }
     }

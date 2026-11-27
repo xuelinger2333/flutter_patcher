@@ -37,6 +37,40 @@ String rewriteImports(
       }
       continue;
     }
+    // Metadata on a directive (`@Deprecated('x') library;`): its name and
+    // arguments are not the start of the declarations.
+    if (source[i] == '@' && !directive) {
+      i++;
+      while (i < source.length && (identifier(source[i]) || source[i] == '.')) {
+        i++;
+      }
+      var j = i;
+      while (j < source.length && ' \t\r\n'.contains(source[j])) {
+        j++;
+      }
+      if (j < source.length && source[j] == '(') {
+        var depth = 0;
+        String? quote;
+        for (i = j; i < source.length; i++) {
+          final c = source[i];
+          if (quote != null) {
+            if (c == '\\') {
+              i++;
+            } else if (c == quote) {
+              quote = null;
+            }
+          } else if (c == "'" || c == '"') {
+            quote = c;
+          } else if (c == '(') {
+            depth++;
+          } else if (c == ')' && --depth == 0) {
+            i++;
+            break;
+          }
+        }
+      }
+      continue;
+    }
     final start = i;
     final raw =
         source[i] == 'r' &&

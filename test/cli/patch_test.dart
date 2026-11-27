@@ -37,6 +37,17 @@ void main() {
     expect(result, contains("import 'package:patch.4.app/a.dart'"));
     expect(result, contains("'package:patch.4.app/b.dart'"));
   });
+  test('metadata on a directive does not end the directives', () {
+    const source =
+        "@publicInPersist\nlibrary;\n\n@Deprecated('use (b)')\n"
+        "import 'package:app/a.dart';\n@a.b import 'package:app/b.dart';\n"
+        "@override\nconst text = 'package:app/a.dart';";
+    final result = rewriteImports(source, {'app': 'patch.6.app'});
+    expect(result, contains("import 'package:patch.6.app/a.dart';"));
+    expect(result, contains("import 'package:patch.6.app/b.dart';"));
+    expect(result, contains("@Deprecated('use (b)')"));
+    expect(result, contains("const text = 'package:app/a.dart'"));
+  });
   test('a URI split into adjacent literals is remapped as one', () {
     const source =
         "import 'package:app'\n    '/a.dart' as a show A;\n"

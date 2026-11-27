@@ -30,6 +30,27 @@
   directory, as `cupertino_icons` has none.
 - Now: such a package is carried as it is, with no code.
 
+### `patch` failed where a dependency's library starts with an annotation
+
+**Fixed** · CLI · 2026-11-27 · flutter_patcher 1.1.3
+
+- Before: a bytecode patch that carries its dependencies failed with
+  `PATCH_TOOL_FAILED: Module still imports the original application
+  package` when a library of a dependency has an annotation before its
+  `library` or `import` lines (`@internal library;`), as riverpod 3.1 has.
+- Now: the imports of such a library are carried like any other's.
+
+### `build` and `patch` used an old list of tools when the network failed
+
+**Changed** · CLI · 2026-11-27 · flutter_patcher 1.1.3
+
+- Before: when the artifact index could not be downloaded, `build` and
+  `patch` printed `WARNING: ARTIFACT_CHECK_SKIPPED` and went on with the
+  index cached on the machine. A host could be built with tools that had
+  since been fixed, and the fix did not reach it.
+- Now: they fail with `ARTIFACT_INDEX_UNREACHABLE`. A host that builds is
+  built with the current tools. `--offline` still uses the cached index.
+
 ## 1.1.2
 
 1.1.2 supports Flutter 3.50.0 and 3.50.1, builds a host as an Android App Bundle, the package Google Play takes, and a host whose code builds `IconData` at run time.

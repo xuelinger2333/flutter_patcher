@@ -508,25 +508,36 @@ void main() {
       );
       expect(network.requests, 1);
     });
-    test(
-      'an unreachable index keeps the cached one; offline needs one',
-      () async {
-        await expectLater(
-          offline().selectCurrent(sdk.version),
-          throwsA(failure('ENGINE_ARTIFACT_MISSING')),
-        );
-        await store.selectCurrent(sdk.version);
-        await server.close(force: true);
-        final again = ArtifactStore(
-          temp.path,
-          store.base,
-          store.index,
-          Downloads(),
-        );
-        await again.selectCurrent(sdk.version);
-        expect(again.selected['engine']!.tag, engineTag);
-      },
-    );
+    test('an unreachable index fails a build and a patch; offline uses the '
+        'cached one and needs one', () async {
+      await expectLater(
+        offline().selectCurrent(sdk.version),
+        throwsA(failure('ENGINE_ARTIFACT_MISSING')),
+      );
+      await store.selectCurrent(sdk.version);
+      final built = store.selected.values.toList();
+      await server.close(force: true);
+      final again = ArtifactStore(
+        temp.path,
+        store.base,
+        store.index,
+        Downloads(),
+      );
+      // The cached index may name tools that have since been fixed.
+      final unreachable = isA<Failure>()
+          .having((e) => e.code, 'code', 'ARTIFACT_INDEX_UNREACHABLE')
+          .having((e) => e.message, 'message', contains('--offline'));
+      await expectLater(again.selectCurrent(sdk.version), throwsA(unreachable));
+      await expectLater(
+        again.selectBuilt(built, sdk.version),
+        throwsA(unreachable),
+      );
+      final local = offline();
+      await local.selectCurrent(sdk.version);
+      expect(local.selected['engine']!.tag, engineTag);
+      await local.selectBuilt(built, sdk.version);
+      expect(local.selected['tools']!.tag, toolsTag());
+    });
     test('an invalid index is never cached and can be retried', () async {
       index = {
         'schema': 1,
