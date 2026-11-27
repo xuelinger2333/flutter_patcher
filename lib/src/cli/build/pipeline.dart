@@ -223,6 +223,18 @@ class BuildPipeline {
         'TOOLS_VERSION_UNSUPPORTED',
         'CI tools with build inspection are required.',
       );
+      // A host keeps its pinned packages whole, so a patch may use any of
+      // their code. Kept whole, their calls are no longer known to have one
+      // target; the engine's gen_snapshot then compiles each as a check for
+      // that target and a direct call, which is what makes it affordable.
+      require(
+        usage.contains('--pinned') &&
+            (engine['capabilities'] as List).contains(guardedCalls),
+        'TOOLS_VERSION_UNSUPPORTED',
+        'This flutter_patcher needs tools that list pinned packages whole '
+            'and an engine with $guardedCalls; the releases selected for '
+            'Flutter ${sdk.version} have not both.',
+      );
       // Older tools cannot read back virtual source URIs; they keep the
       // path-dependent baseline kernel.
       final virtualTool = usage.contains('--filesystem-root');
@@ -248,7 +260,17 @@ class BuildPipeline {
       final config = await readObject(packages);
       // A whole-tier patch carries every free package, so the host interface
       // covers what they use, not only what the application itself does.
-      final pins = await computePackagePins(packages, package);
+      final pins = await computePackagePins(
+        packages,
+        package,
+        platform: request.platform,
+      );
+      // The patch runtime itself is no patch API.
+      final whole = pins.pinned.keys.toSet().difference({
+        ...pins.offPlatform,
+        'flutter_patcher',
+        'dynamic_modules',
+      });
       final plugins = (config['packages'] as List).where(
         (r) => r['name'] == 'flutter_patcher',
       );
@@ -348,6 +370,8 @@ class BuildPipeline {
           '--scan',
           (pins.free.toList()..sort()).join(','),
         ],
+        '--pinned',
+        (whole.toList()..sort()).join(','),
         '--out-iface',
         refs,
         '--out-trim-iface',
@@ -458,7 +482,8 @@ class BuildPipeline {
           hostDump = p.join(work, 'host_compiler_interface.json');
       final extra = [
         '--extra-front-end-options=--dynamic-interface=$iface,--dump-detailed-dynamic-interface=$hostDump',
-        '--extra-gen-snapshot-options=--trace-precompiler-to=$trace',
+        '--extra-gen-snapshot-options=--trace-precompiler-to=$trace,'
+            '--guard_single_target_calls,--lazy_dyn_module_tearoffs',
       ];
       final apk = ios
           ? await assembleIpa(
@@ -518,6 +543,7 @@ class BuildPipeline {
         'public_key': request.publicKey,
         'package_inputs': sourceInputs,
         'pinned_packages': pins.pinned,
+        'off_platform_packages': pins.offPlatform.toList()..sort(),
         'build_inputs': inputs.toJson(),
         ..._built,
         'build_host': {'os': sdk.host.os, 'arch': sdk.host.arch},

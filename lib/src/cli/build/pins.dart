@@ -22,10 +22,21 @@ class PackagePins {
   /// Packages the application depends on (transitively) that are not pinned.
   final Set<String> free;
 
-  PackagePins(this.pinned, this.free);
+  /// Pinned packages whose code a host of the platform asked for never runs:
+  /// a plugin with no implementation for it (`path_provider_windows` on
+  /// Android) and what the application reaches only through such plugins
+  /// (`win32`). The host keeps of them what it uses, as of any package
+  /// before; the rest of the pinned packages it keeps whole.
+  final Set<String> offPlatform;
+
+  PackagePins(this.pinned, this.free, [this.offPlatform = const {}]);
 }
 
-Future<PackagePins> computePackagePins(String config, String app) async {
+Future<PackagePins> computePackagePins(
+  String config,
+  String app, {
+  String? platform,
+}) async {
   final data = await readObject(config);
   final roots = <String, Directory>{};
   for (final row in data['packages'] as List) {
@@ -118,7 +129,27 @@ Future<PackagePins> computePackagePins(String config, String app) async {
       ..clear()
       ..addAll(next..sort());
   }
-  return PackagePins({
-    for (final k in pinned.keys.toList()..sort()) k: pinned[k]!,
-  }, reachable.difference(pinned.keys.toSet()));
+  // What the application reaches without passing through a plugin that has
+  // no implementation for the platform.
+  final onPlatform = <String>{};
+  if (platform != null) {
+    final walk = [app];
+    while (walk.isNotEmpty) {
+      for (final d in await dependencies(walk.removeAt(0))) {
+        if (d == app || onPlatform.contains(d)) continue;
+        final plugin = (await pubspec(d))['flutter'];
+        final platforms = plugin is Map && plugin['plugin'] is Map
+            ? (plugin['plugin'] as Map)['platforms']
+            : null;
+        if (platforms is Map && !platforms.containsKey(platform)) continue;
+        onPlatform.add(d);
+        walk.add(d);
+      }
+    }
+  }
+  return PackagePins(
+    {for (final k in pinned.keys.toList()..sort()) k: pinned[k]!},
+    reachable.difference(pinned.keys.toSet()),
+    platform == null ? const {} : pinned.keys.toSet().difference(onPlatform),
+  );
 }
