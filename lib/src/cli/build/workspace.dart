@@ -73,22 +73,17 @@ class BuildWorkspace {
       application ? 'project' : 'dependencies/${copies.length}',
     );
     copies[original] = destination;
-    Future<void> copy(String from, String to) async {
+    // A package is copied whole: what its build scripts reach by a relative
+    // path is in the copy. A nested package (an example app, a build tool)
+    // leaves out its own outputs, named from its own root [base].
+    Future<void> copy(String from, String to, String base) async {
       await rejectLinks(from);
       await Directory(to).create(recursive: true);
       await for (final entry in Directory(from).list(followLinks: false)) {
         final relative = p
-            .relative(entry.path, from: original)
+            .relative(entry.path, from: base)
             .replaceAll('\\', '/');
         if (skipped(relative)) continue;
-        // A dependency's nested package, such as its example app and that
-        // app's build outputs, is not part of it; one it depends on by path
-        // is copied on its own.
-        if (!application &&
-            entry is Directory &&
-            await File(p.join(entry.path, 'pubspec.yaml')).exists()) {
-          continue;
-        }
         if (entry is Directory) {
           rejectCaseVariant(
             p.basename(entry.path),
@@ -100,7 +95,9 @@ class BuildWorkspace {
         }
         final target = p.join(to, p.basename(entry.path));
         if (entry is Directory) {
-          await copy(entry.path, target);
+          final nested = await File(p.join(entry.path, 'pubspec.yaml'))
+              .exists();
+          await copy(entry.path, target, nested ? entry.path : base);
         } else if (entry is File) {
           bytes += await entry.length();
           require(
@@ -119,7 +116,7 @@ class BuildWorkspace {
       }
     }
 
-    await copy(original, destination);
+    await copy(original, destination, original);
     for (final name in ['pubspec.yaml', 'pubspec_overrides.yaml']) {
       final pubspec = File(p.join(destination, name));
       if (!await pubspec.exists()) continue;

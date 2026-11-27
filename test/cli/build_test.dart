@@ -65,6 +65,10 @@ void main() {
           .create(recursive: true);
       await File(p.join(root, 'dep/example/pubspec.yaml'))
           .writeAsString('name: example\n');
+      await Directory(p.join(root, 'dep/cargokit/build_tool/lib'))
+          .create(recursive: true);
+      await File(p.join(root, 'dep/cargokit/build_tool/pubspec.yaml'))
+          .writeAsString('name: build_tool\n');
       await File(
         p.join(root, 'app/pubspec_overrides.yaml'),
       ).writeAsString('dependency_overrides:\n  dep:\n    path: ../override\n');
@@ -92,12 +96,15 @@ void main() {
         );
       }
       expect(work.copies.length, 3);
-      // The dependency's example app is not part of the dependency.
+      // A dependency's nested packages are in its copy, without their own
+      // build outputs.
+      final dep = work.copies[p.join(root, 'dep')]!;
       expect(
-        await Directory(p.join(work.copies[p.join(root, 'dep')]!, 'example'))
-            .exists(),
-        false,
+        await Directory(p.join(dep, 'cargokit/build_tool/lib')).exists(),
+        true,
       );
+      expect(await File(p.join(dep, 'example/pubspec.yaml')).exists(), true);
+      expect(await Directory(p.join(dep, 'example/build')).exists(), false);
       final locked = jsonDecode(
         await File(p.join(copy, 'pubspec.lock')).readAsString(),
       ) as Map;
