@@ -15,11 +15,18 @@
 - Now: a host built with 1.1.3 keeps these packages whole. A patch may
   call, extend, override and use as a type anything public in them; their
   private members it may call, not override.
+- This holds for the libraries of these packages that the host's code
+  imports, directly or through another library: an app that imports
+  `material.dart` has all of Material. A library nothing in the host
+  imports is not in the host, and a patch cannot add it.
+- An app class that takes a super parameter whose default is a constant of
+  a private Flutter class (`super.textScaler` of a `RichText` subclass)
+  could not be patched at all before; it can on a 1.1.3 host.
 - A kept package with no code for the platform built (a Windows-only plugin
   in an Android host, and what only it depends on) is kept as before.
 - The host is larger and a little slower. Measured on one large app
   (Android, arm64): `libapp.so` grew from 32 MB to 74 MB, and building a
-  frame took about 8% longer.
+  frame took about 8% longer. A small app grows by about 25 MB.
 - Hosts built before 1.1.3 are patched as before, with what they kept.
 
 Docs: [What can be patched](doc/architecture.md#what-can-be-patched)
