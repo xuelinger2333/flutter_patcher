@@ -67,7 +67,7 @@ sdks:
 
     test('adds the runtime package by a path pub reads, offline', () async {
       List<String>? ran;
-      await addRuntimeDependency(project.path, (arguments) async {
+      await addRuntimeDependency(project.path, project.path, (arguments) async {
         ran = arguments;
         await File(p.join(project.path, 'pubspec.lock')).writeAsString(
           lock
@@ -86,11 +86,16 @@ sdks:
         'dynamic_modules:{path: .dart_tool/flutter_patcher/runtime}',
       ]);
       expect(ran!.last, isNot(contains('"')));
+      // A workspace member reaches it at the workspace root.
+      expect(
+        runtimeDependency(p.join(project.path, 'apps', 'app'), project.path),
+        'dynamic_modules:{path: ../../.dart_tool/flutter_patcher/runtime}',
+      );
     });
 
     test('fails when pub changes another locked package', () async {
       await expectLater(
-        addRuntimeDependency(project.path, (_) async {
+        addRuntimeDependency(project.path, project.path, (_) async {
           await File(p.join(project.path, 'pubspec.lock'))
               .writeAsString(lock.replaceFirst('1.9.1', '1.9.2'));
         }),

@@ -348,7 +348,7 @@ class PatchPipeline {
         if (req.offline) '--offline',
       ], cwd: current.project);
       current.config = p.join(
-        current.project,
+        workspace.resolution,
         '.dart_tool/package_config.json',
       );
       current.app =

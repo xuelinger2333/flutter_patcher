@@ -48,6 +48,84 @@ void main() {
       throwsA(isA<Failure>()),
     );
   });
+  test('a pub workspace is copied as its root; the application keeps its '
+      'place', () async {
+    final root = (await Directory.systemTemp.createTemp('build-workspace-'))
+        .path;
+    Future<void> write(String path, String text) async {
+      final file = File(p.join(root, path));
+      await file.parent.create(recursive: true);
+      await file.writeAsString(text);
+    }
+
+    await write(
+      'ws/pubspec.yaml',
+      'name: ws\nworkspace:\n  - apps/app\n  - packages/feature\n',
+    );
+    await write(
+      'ws/apps/app/pubspec.yaml',
+      'name: app\nresolution: workspace\ndependencies:\n  feature: any\n'
+          '  inside:\n    path: ../../packages/feature\n'
+          '  outside:\n    path: ../../../outside\n',
+    );
+    await write(
+      'ws/packages/feature/pubspec.yaml',
+      'name: feature\nresolution: workspace\n',
+    );
+    await write('ws/packages/feature/build/output', '');
+    await write('outside/pubspec.yaml', 'name: outside\n');
+    await write(
+      'ws/pubspec.lock',
+      jsonEncode({
+        'packages': {
+          'outside': {
+            'source': 'path',
+            'version': '1.0.0',
+            'description': {'path': '../outside', 'relative': true},
+          },
+        },
+      }),
+    );
+    final work = BuildWorkspace(p.join(root, 'copy'));
+    final project = await work.copyPackage(
+      p.join(root, 'ws/apps/app'),
+      application: true,
+    );
+    expect(work.resolution, p.join(root, 'copy', 'project'));
+    expect(project, p.join(work.resolution, 'apps', 'app'));
+    expect(
+      await File(p.join(work.resolution, 'packages/feature/pubspec.yaml'))
+          .exists(),
+      true,
+    );
+    expect(
+      await Directory(p.join(work.resolution, 'packages/feature/build'))
+          .exists(),
+      false,
+    );
+    // A path inside the workspace stays; one outside it names its copy.
+    final outside = work.copies[p.join(root, 'outside')]!;
+    final dependencies =
+        (jsonDecode(await File(p.join(project, 'pubspec.yaml')).readAsString())
+                as Map)['dependencies']
+            as Map;
+    expect(dependencies['inside'], {'path': '../../packages/feature'});
+    expect(dependencies['outside'], {'path': outside});
+    final locked = jsonDecode(
+      await File(p.join(work.resolution, 'pubspec.lock')).readAsString(),
+    ) as Map;
+    expect(locked['packages']['outside']['description'], {
+      'path': outside,
+      'relative': false,
+    });
+    // A package that is no member is its own resolution.
+    final plain = BuildWorkspace(p.join(root, 'plain'));
+    expect(
+      await plain.copyPackage(p.join(root, 'outside'), application: true),
+      plain.resolution,
+    );
+    await Directory(root).delete(recursive: true);
+  });
   test(
     'path dependencies and overrides are copied; originals remain intact',
     () async {

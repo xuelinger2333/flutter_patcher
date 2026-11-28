@@ -256,7 +256,10 @@ class BuildPipeline {
         'get',
         '--enforce-lockfile',
       ], cwd: project);
-      final packages = p.join(project, '.dart_tool/package_config.json');
+      final packages = p.join(
+        workspace.resolution,
+        '.dart_tool/package_config.json',
+      );
       final config = await readObject(packages);
       // A whole-tier patch carries every free package, so the host interface
       // covers what they use, not only what the application itself does.
@@ -452,12 +455,13 @@ class BuildPipeline {
       // that the unchanged application must reproduce when preparing a patch.
       final sourceInputs = await packageInputs(packages, application: package);
       final hostTrust = await writeHostTrust(
-        project,
+        workspace.resolution,
         baseline,
         request.hostPolicy,
         identity,
         url: request.url,
       );
+        workspace.resolution,
       final target = await writeBootstrapEntry(
         project,
         bootstrapSource(
@@ -631,7 +635,10 @@ class BuildPipeline {
         'get',
         '--enforce-lockfile',
       ], cwd: project);
-      final packages = p.join(project, '.dart_tool/package_config.json');
+      final packages = p.join(
+        workspace.resolution,
+        '.dart_tool/package_config.json',
+      );
       require(
         ((await readObject(packages))['packages'] as List).any(
           (r) => r['name'] == 'flutter_patcher',
@@ -656,7 +663,7 @@ class BuildPipeline {
       );
       final sourceInputs = await packageInputs(packages, application: package);
       final hostTrust = await writeHostTrust(
-        project,
+        workspace.resolution,
         release,
         policy,
         identity,

@@ -13,6 +13,14 @@ class BuildWorkspace {
   final String root;
   final Map<String, String> copies = {}, originalHashes = {};
   int bytes = 0;
+
+  /// The copy of the directory pub resolves the application from, which
+  /// holds pubspec.lock and .dart_tool: the application's own, or the root of
+  /// its pub workspace.
+  late final String resolution;
+
+  /// The original of [resolution] when the application is a workspace member.
+  String? _workspace;
   BuildWorkspace(this.root);
 
   /// Not build inputs: VCS, caches, outputs, per-user IDE state (Xcode
@@ -57,6 +65,35 @@ class BuildWorkspace {
     return placed.contains(parent == '.' ? '' : parent);
   }
 
+  static Future<bool> _member(String package) async {
+    final pubspec = File(p.join(package, 'pubspec.yaml'));
+    return await pubspec.exists() &&
+        (loadYaml(await pubspec.readAsString()) as Map)['resolution'] ==
+            'workspace';
+  }
+
+  /// The directory pub resolves [package] from: the root of its workspace
+  /// (the nearest package above a member, until one that is no member), or
+  /// [package] itself.
+  static Future<String> resolutionRoot(String package) async {
+    var at = package;
+    while (await _member(at)) {
+      do {
+        require(
+          p.dirname(at) != at,
+          'BUILD_PROJECT_INVALID',
+          'No pub workspace root above $package.',
+        );
+        at = p.dirname(at);
+      } while (!await File(p.join(at, 'pubspec.yaml')).exists());
+    }
+    return at;
+  }
+
+  bool _inPlace(String path) =>
+      _workspace != null &&
+      (p.equals(_workspace!, path) || p.isWithin(_workspace!, path));
+
   Future<String> copyPackage(
     String original, {
     bool application = false,
@@ -68,11 +105,25 @@ class BuildWorkspace {
       'BUILD_PROJECT_INVALID',
       'Missing package pubspec.',
     );
-    final destination = p.join(
+    // A workspace is copied as its root: the root manifest, the shared
+    // lockfile and every member keep their places, and the application is
+    // built from its own place in the copy.
+    final top = application ? await resolutionRoot(original) : original;
+    final whole = p.join(
       root,
       application ? 'project' : 'dependencies/${copies.length}',
     );
+    final destination = p.normalize(
+      p.join(whole, p.relative(original, from: top)),
+    );
+    copies[top] = whole;
     copies[original] = destination;
+    if (application) {
+      resolution = whole;
+      if (top != original) _workspace = top;
+    }
+    // The manifests pub reads: the package's, and each workspace member's.
+    final manifests = {top: whole};
     // A package is copied whole: what its build scripts reach by a relative
     // path is in the copy. A nested package (an example app, a build tool)
     // leaves out its own outputs, named from its own root [base].
@@ -97,6 +148,9 @@ class BuildWorkspace {
         if (entry is Directory) {
           final nested = await File(p.join(entry.path, 'pubspec.yaml'))
               .exists();
+          if (_workspace == top && await _member(entry.path)) {
+            manifests[entry.path] = target;
+          }
           await copy(entry.path, target, nested ? entry.path : base);
         } else if (entry is File) {
           bytes += await entry.length();
@@ -116,32 +170,36 @@ class BuildWorkspace {
       }
     }
 
-    await copy(original, destination, original);
-    for (final name in ['pubspec.yaml', 'pubspec_overrides.yaml']) {
-      final pubspec = File(p.join(destination, name));
-      if (!await pubspec.exists()) continue;
-      final data = jsonDecode(
-        jsonEncode(loadYaml(await pubspec.readAsString())),
-      ) as Map<String, dynamic>;
-      var changed = false;
-      for (final section in [
-        'dependencies',
-        'dev_dependencies',
-        'dependency_overrides',
-      ]) {
-        final deps = data[section];
-        if (deps is! Map) continue;
-        for (final value in deps.values) {
-          if (value is Map && value['path'] is String) {
-            final dependency = p.normalize(
-              p.join(original, value['path'] as String),
-            );
-            value['path'] = await copyPackage(dependency);
-            changed = true;
+    await copy(top, whole, top);
+    for (final manifest in manifests.entries) {
+      for (final name in ['pubspec.yaml', 'pubspec_overrides.yaml']) {
+        final pubspec = File(p.join(manifest.value, name));
+        if (!await pubspec.exists()) continue;
+        final data = jsonDecode(
+          jsonEncode(loadYaml(await pubspec.readAsString())),
+        ) as Map<String, dynamic>;
+        var changed = false;
+        for (final section in [
+          'dependencies',
+          'dev_dependencies',
+          'dependency_overrides',
+        ]) {
+          final deps = data[section];
+          if (deps is! Map) continue;
+          for (final value in deps.values) {
+            if (value is Map && value['path'] is String) {
+              final dependency = p.normalize(
+                p.join(manifest.key, value['path'] as String),
+              );
+              // Inside the workspace it is in the copy, at the same place.
+              if (_inPlace(dependency)) continue;
+              value['path'] = await copyPackage(dependency);
+              changed = true;
+            }
           }
         }
+        if (changed) await pubspec.writeAsString('${jsonEncode(data)}\n');
       }
-      if (changed) await pubspec.writeAsString('${jsonEncode(data)}\n');
     }
     if (application) {
       for (final entry in copies.entries) {
@@ -156,6 +214,7 @@ class BuildWorkspace {
           final path = p.normalize(
             p.absolute(p.join(entry.key, description['path'] as String)),
           );
+          if (_inPlace(path)) continue;
           final mapped = copies[path];
           require(
             mapped != null,

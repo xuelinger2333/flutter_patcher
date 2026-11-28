@@ -48,7 +48,8 @@ Future<void> installRuntimePackage(
 }
 
 /// Writes the generated host entry ([bootstrapSource]) into the runtime
-/// package of the build copy [project] and returns it as the build target.
+/// package of the build copy, under the directory [project] pub resolves it
+/// from, and returns it as the build target.
 /// Inside the package it compiles as a package: URI; a file URI would embed
 /// the run's work path in libapp.so.
 Future<String> writeBootstrapEntry(String project, String source) async {
@@ -61,10 +62,12 @@ Future<String> writeBootstrapEntry(String project, String source) async {
   return target;
 }
 
-/// The `pub add` descriptor of the runtime package, relative to the build
-/// copy. YAML, not JSON: a double quote does not survive Windows' flutter.bat.
-const runtimeDependency =
-    'dynamic_modules:{path: .dart_tool/flutter_patcher/runtime}';
+/// The `pub add` descriptor of the runtime package under [resolution], the
+/// directory pub resolves the build copy [project] from, relative to
+/// [project]. YAML, not JSON: a double quote does not survive Windows'
+/// flutter.bat.
+String runtimeDependency(String project, String resolution) =>
+    'dynamic_modules:{path: ${p.posix.joinAll(p.split(p.relative(p.join(resolution, '.dart_tool/flutter_patcher/runtime'), from: project)))}}';
 
 /// Makes the runtime package of [installRuntimePackage] a dependency of the
 /// build copy [project], which `flutter build` then keeps: its pub step
@@ -74,11 +77,12 @@ const runtimeDependency =
 /// pubspec, which patches never see. Every other locked package stays.
 Future<void> addRuntimeDependency(
   String project,
+  String resolution,
   Future<void> Function(List<String> arguments) pub,
 ) async {
   Future<String> locked() async {
     final lock = loadYaml(
-      await File(p.join(project, 'pubspec.lock')).readAsString(),
+      await File(p.join(resolution, 'pubspec.lock')).readAsString(),
     ) as Map;
     return jsonEncode(
       Map.of(lock['packages'] as Map? ?? const {})..remove('dynamic_modules'),
@@ -86,7 +90,7 @@ Future<void> addRuntimeDependency(
   }
 
   final before = await locked();
-  await pub(['add', '--offline', runtimeDependency]);
+  await pub(['add', '--offline', runtimeDependency(project, resolution)]);
   require(
     await locked() == before,
     'BUILD_STEP_FAILED',
