@@ -223,18 +223,6 @@ class BuildPipeline {
         'TOOLS_VERSION_UNSUPPORTED',
         'CI tools with build inspection are required.',
       );
-      // A host keeps its pinned packages whole, so a patch may use any of
-      // their code. Kept whole, their calls are no longer known to have one
-      // target; the engine's gen_snapshot then compiles each as a check for
-      // that target and a direct call, which is what makes it affordable.
-      require(
-        usage.contains('--pinned') &&
-            (engine['capabilities'] as List).contains(guardedCalls),
-        'TOOLS_VERSION_UNSUPPORTED',
-        'This flutter_patcher needs tools that list pinned packages whole '
-            'and an engine with $guardedCalls; the releases selected for '
-            'Flutter ${sdk.version} have not both.',
-      );
       // Older tools cannot read back virtual source URIs; they keep the
       // path-dependent baseline kernel.
       final virtualTool = usage.contains('--filesystem-root');
@@ -455,15 +443,14 @@ class BuildPipeline {
       // that the unchanged application must reproduce when preparing a patch.
       final sourceInputs = await packageInputs(packages, application: package);
       final hostTrust = await writeHostTrust(
-        workspace.resolution,
+        project,
         baseline,
         request.hostPolicy,
         identity,
         url: request.url,
       );
-        workspace.resolution,
       final target = await writeBootstrapEntry(
-        project,
+        workspace.resolution,
         bootstrapSource(
           package,
           request.target.substring(4),
@@ -474,6 +461,7 @@ class BuildPipeline {
       phase = 'runtime-dependency';
       await addRuntimeDependency(
         project,
+        workspace.resolution,
         (arguments) => run(sdk.host.flutterLauncher(managed), [
           '--suppress-analytics',
           'pub',
@@ -484,6 +472,9 @@ class BuildPipeline {
       phase = ios ? 'ipa' : request.package.command;
       final trace = p.join(work, 'precompiler-trace.json'),
           hostDump = p.join(work, 'host_compiler_interface.json');
+      // Kept whole, the pinned packages' calls are no longer known to have
+      // one target; gen_snapshot compiles each as a check for that target
+      // and a direct call.
       final extra = [
         '--extra-front-end-options=--dynamic-interface=$iface,--dump-detailed-dynamic-interface=$hostDump',
         '--extra-gen-snapshot-options=--trace-precompiler-to=$trace,'
@@ -663,14 +654,14 @@ class BuildPipeline {
       );
       final sourceInputs = await packageInputs(packages, application: package);
       final hostTrust = await writeHostTrust(
-        workspace.resolution,
+        project,
         release,
         policy,
         identity,
         url: request.url,
       );
       final target = await writeBootstrapEntry(
-        project,
+        workspace.resolution,
         bootstrapSource(
           package,
           request.target.substring(4),

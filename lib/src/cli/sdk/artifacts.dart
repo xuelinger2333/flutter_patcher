@@ -118,10 +118,6 @@ void _checkBuild(
 /// The engine API generation this CLI builds hosts with and patches for.
 const engineApi = 1;
 
-/// The engine capability whose gen_snapshot guards single-target calls
-/// (`--guard_single_target_calls`, `--lazy_dyn_module_tearoffs`).
-const guardedCalls = 'guarded_calls';
-
 /// An engine release's API generation and what it offers the plugin, from
 /// the engine patches it was built with.
 void _checkCapabilities(
