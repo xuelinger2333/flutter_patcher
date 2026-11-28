@@ -4,6 +4,20 @@
 
 ## 1.1.3
 
+1.1.3 让字节码补丁可以使用 Flutter 和宿主保留的插件的全部代码，支持 pub workspace 中的应用和用 Cargokit 构建的插件，并修复了字节码补丁的三个故障。
+
+### 字节码补丁可以使用宿主从未用过的 Flutter 代码
+
+**新增** · CLI、引擎、tools · 2026-11-27 · flutter_patcher 1.1.3
+
+- 之前：对字节码宿主保留的包（Flutter、含原生代码的插件及其依赖），补丁只能使用宿主自身代码用到的部分。补丁里新增一个应用从未用过的控件会被拒绝。
+- 现在：用 1.1.3 构建的宿主完整保留这些包。补丁可以调用、继承、覆盖它们的任何公开接口，也可以当类型使用；私有成员只能调用，不能覆盖。
+- 对当前构建的平台没有代码的保留包（Android 宿主里只支持 Windows 的插件，以及只有它依赖的包）仍按原来的方式保留。
+- 宿主会变大，也会略慢。在一个大型应用上实测（Android，arm64）：`libapp.so` 从 32 MB 增到 74 MB，每帧构建耗时增加约 8%。
+- 1.1.3 之前构建的宿主照旧打补丁，可用范围仍是它们当时保留的部分。
+
+文档：[能更新什么](doc/architecture-zh.md#能更新什么)
+
 ### 字节码补丁读取宿主包的 static 字段导致应用崩溃
 
 **修复** · 工具 · 2026-11-26 · flutter_patcher 1.1.3
@@ -38,6 +52,23 @@
 - 之前：无法下载制品索引时，`build` 和 `patch` 打印 `WARNING: ARTIFACT_CHECK_SKIPPED`，然后用本机缓存的索引继续。
   宿主可能是用已经修复过的旧工具构建的，修复到不了它。
 - 现在：以 `ARTIFACT_INDEX_UNREACHABLE` 失败。能构建成功的宿主，用的一定是当前工具。`--offline` 仍使用缓存的索引。
+
+### 插件内部自带一个包时 `build` 失败
+
+**修复** · CLI · 2026-11-27 · flutter_patcher 1.1.3
+
+- 之前：复制以 path 方式引用的依赖时，其中每个自带 `pubspec.yaml` 的目录都被漏掉。用 Cargokit 构建的插件会运行构建脚本旁边的
+  Dart 包（`cargokit/build_tool`），因此 Gradle 步骤因找不到该目录而失败。
+- 现在：这类依赖整个复制，只排除构建产物。
+
+### Pub workspace 中 `build` 失败
+
+**修复** · CLI · 2026-11-27 · flutter_patcher 1.1.3
+
+- 之前：应用的 `pubspec.yaml` 写有 `resolution: workspace` 时，`build` 以
+  `BUILD_STEP_FAILED: pub-get failed (exit 66)` 失败：构建副本里只有应用，没有它所属的 workspace。
+- 现在：从 workspace 根目录整个复制，应用在副本中的原位置构建。`build` 和 `patch` 读取 workspace 的锁文件和包配置。
+- 改动了 workspace 中其他包的补丁会携带依赖，与改动任何依赖的补丁相同。
 
 ## 1.1.2
 

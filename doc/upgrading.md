@@ -23,6 +23,10 @@ Apps shipped with 1.1.0 keep being patched with flutter_patcher 1.1.0: in that r
 
 Apps shipped with 1.1.1 keep being patched with flutter_patcher 1.1.1, for the same reason: their `pubspec.yaml` keeps depending on `flutter_patcher: 1.1.1`, or a patch fails with `PATCH_NATIVE_CHANGE`. The next `build` makes a 1.1.2 host, which has native code for `arm64-v8a` only: devices of other ABIs cannot install it.
 
+## From 1.1.2 to 1.1.3
+
+Apps shipped with 1.1.2 keep being patched with flutter_patcher 1.1.2, for the same reason: their `pubspec.yaml` keeps depending on `flutter_patcher: 1.1.2`, or a patch fails with `PATCH_NATIVE_CHANGE`. The next `build` makes a 1.1.3 host. A bytecode host keeps Flutter and its plugins whole from 1.1.3 on, so it is larger: see the [changelog](../CHANGELOG.md).
+
 ## Related
 
 - [Production Deployment Guide](production-playbook.md): build the release with 1.1 and deliver patches.

@@ -2,6 +2,28 @@
 
 ## 1.1.3
 
+1.1.3 lets a bytecode patch use any code of Flutter and of the plugins its host keeps, builds an app in a pub workspace and a plugin built with Cargokit, and fixes three failures of bytecode patches.
+
+### A bytecode patch can use code of Flutter the host never used
+
+**Added** · CLI, engine, tools · 2026-11-27 · flutter_patcher 1.1.3
+
+- Before: of the packages a bytecode host keeps (Flutter, a plugin with
+  native code and what it depends on), a patch could use only what the
+  host's own code used. A patch that added a widget the app had never used
+  was refused.
+- Now: a host built with 1.1.3 keeps these packages whole. A patch may
+  call, extend, override and use as a type anything public in them; their
+  private members it may call, not override.
+- A kept package with no code for the platform built (a Windows-only plugin
+  in an Android host, and what only it depends on) is kept as before.
+- The host is larger and a little slower. Measured on one large app
+  (Android, arm64): `libapp.so` grew from 32 MB to 74 MB, and building a
+  frame took about 8% longer.
+- Hosts built before 1.1.3 are patched as before, with what they kept.
+
+Docs: [What can be patched](doc/architecture.md#what-can-be-patched)
+
 ### A bytecode patch that read a static field of a host package aborted the app
 
 **Fixed** · tools · 2026-11-26 · flutter_patcher 1.1.3
@@ -50,6 +72,30 @@
   since been fixed, and the fix did not reach it.
 - Now: they fail with `ARTIFACT_INDEX_UNREACHABLE`. A host that builds is
   built with the current tools. `--offline` still uses the cached index.
+
+### `build` failed where a plugin keeps a package of its own inside it
+
+**Fixed** · CLI · 2026-11-27 · flutter_patcher 1.1.3
+
+- Before: in the build copy of a dependency taken by path, every directory
+  with a `pubspec.yaml` of its own was left out. A plugin built with
+  Cargokit runs the Dart package beside its build script
+  (`cargokit/build_tool`), so the Gradle step failed because the directory
+  was missing.
+- Now: such a dependency is copied whole; only build outputs are left out.
+
+### `build` failed in a pub workspace
+
+**Fixed** · CLI · 2026-11-27 · flutter_patcher 1.1.3
+
+- Before: where the app's `pubspec.yaml` has `resolution: workspace`,
+  `build` failed with `BUILD_STEP_FAILED: pub-get failed (exit 66)`: the
+  build copy held the app without the workspace it belongs to.
+- Now: the workspace is copied from its root, and the app is built at its
+  place in the copy. `build` and `patch` read the workspace's lockfile and
+  package configuration.
+- A patch that changes another package of the workspace carries its
+  dependencies, as one that changes any dependency does.
 
 ## 1.1.2
 

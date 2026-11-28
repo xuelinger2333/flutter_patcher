@@ -147,6 +147,7 @@ failed start    past the threshold, returns to the app's built-in version
 |---|:---:|---|
 | Your Dart code | ✅ | |
 | Pure-Dart dependencies | ✅ | Carried by the whole tier in bytecode patches |
+| Code of Flutter and of plugins that the app never used (bytecode) | ✅ | A host built with 1.1.3 or newer keeps these packages whole; their private members can be called, not overridden. An older host has only what its own code used |
 | Added or changed assets (images, fonts, JSON…) | ✅ | The engine reads them from the patch; unchanged assets still come from the app |
 | Removed assets | ❌ | A patch can override assets but not remove them |
 | Asset changes on a host whose engine cannot install patch assets | ❌ | Hosts built with an older engine lack this; rebuild the host |
