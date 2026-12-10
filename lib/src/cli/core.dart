@@ -5,7 +5,6 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
-import 'package:yaml/yaml.dart';
 
 class Failure implements Exception {
   final String code;
@@ -195,14 +194,6 @@ void rejectDuplicateJsonKeys(String text) {
       expectKey = objects.isNotEmpty && objects.last != null;
     }
   }
-}
-
-/// Decodes an interface document: JSON (what the tools write, checked as
-/// [rejectDuplicateJsonKeys] does) or, for hand-written files, YAML.
-Object? decodeInterface(String text) {
-  if (!text.trimLeft().startsWith('{')) return loadYaml(text);
-  rejectDuplicateJsonKeys(text);
-  return jsonDecode(text);
 }
 
 String temporaryName(String path) =>

@@ -61,11 +61,13 @@ Future<Map<String, dynamic>> baselineObject(String path) async {
   try {
     valid(
       await File(path).length() <= 64 * 1024 * 1024,
-      'Baseline JSON exceeds size limit.',
+      '${p.basename(path)} is larger than 64 MB.',
     );
     final text = await File(path).readAsString();
     rejectDuplicateJsonKeys(text);
     return jsonDecode(text) as Map<String, dynamic>;
+  } on Failure {
+    rethrow;
   } catch (_) {
     throw Failure(
       'BASELINE_INVALID',
@@ -190,76 +192,6 @@ void validateMetadata(Map<String, dynamic> m) {
   validateSdkIdentity(m);
 }
 
-Future<void> validateDetails(String root, String interfaceHash) async {
-  final detail = await baselineObject(p.join(root, 'interface_detailed.json'));
-  valid(
-    detail['schema'] == 1 &&
-        detail['interface_sha256'] == interfaceHash &&
-        detail['entries'] is List,
-    'Detailed interface does not match YAML.',
-  );
-  final expected = <String>{};
-  final yaml = decodeInterface(
-    await File(p.join(root, 'dynamic_interface.yaml')).readAsString(),
-  );
-  valid(yaml is Map, 'Interface must be a mapping.');
-  const sections = [
-    'extendable',
-    'can-be-overridden',
-    'can-be-used-as-type',
-    'callable',
-    'dynamically-callable',
-  ];
-  for (final section in (yaml as Map).keys) {
-    valid(
-      sections.contains(section) && yaml[section] is List,
-      'Noncanonical interface section.',
-    );
-    for (final row in yaml[section] as List) {
-      valid(
-        row is Map &&
-            row['library'] is String &&
-            row.keys.every((k) => ['library', 'class', 'member'].contains(k)) &&
-            row.values.every((v) => v is String),
-        'Noncanonical interface row.',
-      );
-      expected.add(
-        canonical({
-          'section': section,
-          ...Map<String, dynamic>.from(row as Map),
-        }),
-      );
-    }
-  }
-  final actual = <String>{};
-  for (final row in detail['entries'] as List) {
-    valid(
-      row is Map &&
-          row['sources'] is List &&
-          (row['sources'] as List).isNotEmpty &&
-          (row['sources'] as List).every(
-            (v) => [
-              'referenced',
-              'protocol',
-              'defaults',
-              'compiler-hint',
-              'platform-privates',
-            ].contains(v),
-          ) &&
-          row.containsKey('location'),
-      'Invalid detailed interface entry.',
-    );
-    final entry = Map<String, dynamic>.from(row as Map)
-      ..remove('sources')
-      ..remove('location');
-    valid(actual.add(canonical(entry)), 'Duplicate detailed interface entry.');
-  }
-  valid(
-    expected.length == actual.length && expected.containsAll(actual),
-    'Detailed interface entries differ from YAML.',
-  );
-}
-
 /// Hashes each payload file; every one must exist, be nonempty and no link.
 Future<Map<String, dynamic>> hashPayload(
   String root,
@@ -284,27 +216,10 @@ Future<Map<String, dynamic>> hashPayload(
   return files;
 }
 
-/// Content checks for the files patch compilation reads besides app.dill.
-Future<void> validateCompileFiles(
-  String root, {
-  required String interfaceHash,
-  bool compilerInterface = true,
-}) async {
-  await validateDetails(root, interfaceHash);
-  if (compilerInterface) {
-    final compiler = await baselineObject(
-      p.join(root, 'compiler_interface.json'),
-    );
-    valid(
-      compiler.isNotEmpty &&
-          compiler.values.every(
-            (v) =>
-                v is List &&
-                v.every((r) => r is Map && r.values.every((x) => x is String)),
-          ),
-      'Malformed compiler interface dump.',
-    );
-  }
+/// Content checks for the small files the CLI itself reads. The interface
+/// files are the tools' to read: here they are hashed like app.dill, and an
+/// application with many dependencies has them in the hundreds of megabytes.
+Future<void> validateCompileFiles(String root) async {
   final sources = await baselineObject(p.join(root, 'source_hashes.json'));
   valid(
     sources['schema'] == 1 &&
@@ -356,11 +271,7 @@ Future<Map<String, dynamic>> createManifest(
 ) async {
   validateMetadata(metadata);
   final files = await hashPayload(root, payloadFiles(metadata));
-  await validateCompileFiles(
-    root,
-    interfaceHash: files['dynamic_interface.yaml']['sha256'] as String,
-    compilerInterface: [2, 3].contains(metadata['schema']),
-  );
+  await validateCompileFiles(root);
   if (metadata['schema'] == 3) {
     final policy = HostPolicy.parse(
       await File(p.join(root, 'host_policy.json')).readAsString(),

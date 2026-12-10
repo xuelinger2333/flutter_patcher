@@ -211,19 +211,21 @@ void main() {
     await File(p.join(other, 'libapp.so')).writeAsString('changed');
     await expectLater(verifyBaseline(other), throwsA(isA<Failure>()));
   });
-  test(
-    'detail content mismatch is rejected even with correct interface hash',
-    () async {
-      final path = p.join(input, 'interface_detailed.json');
-      final detail = await baselineObject(path);
-      detail['entries'] = [];
-      await writeObject(path, detail);
-      await expectLater(
-        createManifest(input, metadata()),
-        throwsA(isA<Failure>()),
-      );
-    },
-  );
+  test('interface files are hashed, not parsed', () async {
+    // The tools read them; an application with many dependencies has them
+    // far past what the CLI would hold in memory (issue #24).
+    for (final name in ['interface_detailed.json', 'compiler_interface.json']) {
+      await File(p.join(input, name)).writeAsString('not JSON');
+    }
+    final manifest = await createManifest(input, metadata());
+    expect(
+      manifest['files']['interface_detailed.json']['sha256'],
+      await hashFile(p.join(input, 'interface_detailed.json')),
+    );
+    await File(p.join(input, 'compiler_interface.json')).writeAsString('other');
+    await writeObject(p.join(input, 'manifest.json'), manifest);
+    await expectLater(verifyBaseline(input), throwsA(isA<Failure>()));
+  });
   test(
     'SDK location is relative and hash is verified at new location',
     () async {

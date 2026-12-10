@@ -250,7 +250,7 @@ class BuildPipeline {
       );
       final config = await readObject(packages);
       // A whole-tier patch carries every free package, so the host interface
-      // covers what they use, not only what the application itself does.
+      // also covers what they use of the pinned ones.
       final pins = await computePackagePins(
         packages,
         package,
@@ -406,7 +406,6 @@ class BuildPipeline {
         '--out-details',
         p.join(baseline, 'interface_detailed.json'),
       ]);
-      await validateDetails(baseline, await hashFile(iface));
       phase = 'baseline-kernel';
       if (virtualTool) {
         virtual = await VirtualPackages.write(packages, [

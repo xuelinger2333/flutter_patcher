@@ -290,7 +290,7 @@ Future<Map<String, dynamic>> _verifyCompile(String root) async {
   );
   final files = await hashPayload(root, compilePayload(m));
   final interfaceHash = files['dynamic_interface.yaml']['sha256'] as String;
-  await validateCompileFiles(root, interfaceHash: interfaceHash);
+  await validateCompileFiles(root);
   if (policyHash != null) {
     final policy = HostPolicy.parse(
       await File(p.join(root, 'host_policy.json')).readAsString(),
