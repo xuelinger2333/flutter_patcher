@@ -62,8 +62,8 @@ iOS hosts use bytecode because iOS does not allow loading downloaded machine cod
 
 `patch` chooses between two tiers of bytecode patch:
 
-- **lean** carries your app's own packages and is tried first;
-- **whole** also carries the pure-Dart dependencies, and is used when one of them changed or lean cannot carry the change.
+- **lean** carries your app's own packages and is tried first. It calls the host's copies of the pure-Dart dependencies, and the host keeps of them what its own code used;
+- **whole** also carries the pure-Dart dependencies, and is used when one of them changed or lean cannot carry the change: the patch uses something of a dependency that the host's code never used.
 
 ## Baselines: what a patch is compared with
 

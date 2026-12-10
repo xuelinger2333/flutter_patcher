@@ -27,6 +27,10 @@ Apps shipped with 1.1.1 keep being patched with flutter_patcher 1.1.1, for the s
 
 Apps shipped with 1.1.2 keep being patched with flutter_patcher 1.1.2, for the same reason: their `pubspec.yaml` keeps depending on `flutter_patcher: 1.1.2`, or a patch fails with `PATCH_NATIVE_CHANGE`. The next `build` makes a 1.1.3 host. A bytecode host keeps Flutter and its plugins whole from 1.1.3 on, so it is larger: see the [changelog](../CHANGELOG.md).
 
+## From 1.1.3 to 1.1.4
+
+Apps shipped with 1.1.3 keep being patched with flutter_patcher 1.1.3, for the same reason: their `pubspec.yaml` keeps depending on `flutter_patcher: 1.1.3`, or a patch fails with `PATCH_NATIVE_CHANGE`. The next `build` makes a 1.1.4 host. A 1.1.4 bytecode host keeps of pure-Dart dependencies only what the app uses; a patch that newly uses the rest carries those packages and is larger: see the [changelog](../CHANGELOG.md).
+
 ## Related
 
 - [Production Deployment Guide](production-playbook.md): build the release with 1.1 and deliver patches.

@@ -2,6 +2,43 @@
 
 [English](CHANGELOG.md) | **简体中文**
 
+## 1.1.4
+
+1.1.4 让依赖很多的应用可以构建字节码宿主，宿主也更小；bundle id 带连字符的 iOS 应用可以构建宿主。
+
+### 依赖很多的应用 `build` 失败
+
+**修复** · CLI、工具 · 2026-12-10 · flutter_patcher 1.1.4
+
+- 之前：应用的纯 Dart 依赖很多时（例如生成的 API 客户端），构建字节码宿主报 `BASELINE_INVALID: Invalid JSON object: interface_detailed.json`。这个文件列出补丁可以使用宿主的哪些代码，它超过了 64 MB，而 CLI 会把它整个读入。
+- 现在：CLI 不再读取这个文件和 `compiler_interface.json`，只像其他基线文件一样记录它们的哈希，`patch` 仍然校验哈希。工具把这个文件写成一行。
+
+### 字节码宿主保留的纯 Dart 依赖代码更少
+
+**变更** · 工具 · 2026-12-10 · flutter_patcher 1.1.4
+
+- 之前：对纯 Dart 依赖，宿主除了保留应用代码用到的部分，还保留各个依赖自身以及彼此之间用到的部分，也就是每个依赖的大部分代码。
+- 现在：宿主保留应用代码用到的部分。在一个调用了 `googleapis` 十个构造函数的应用上实测（Android，arm64）：`libapp.so` 从 55.2 MB 降到 38.9 MB。
+- 补丁如果用到纯 Dart 依赖中宿主代码从未用过的东西，就不再是 lean 补丁：`patch` 会生成 whole 补丁，它携带这些依赖，体积更大（同一个应用上是 6.5 MB，lean 补丁是 0.5 MB）。层级仍由 `patch` 自动选择，原来能生成的补丁现在都能生成。
+- 这项变更随工具生效，工具由每次 `build` 下载：从现在起用 1.1.3 构建的宿主也是如此。已经构建的宿主照旧打补丁，能用的仍是它当时保留的部分。
+
+文档：[两种补丁策略](doc/architecture-zh.md#两种补丁策略)
+
+### 应用对构造函数做 tear-off 时，每个补丁都携带依赖
+
+**修复** · 工具 · 2026-12-10 · flutter_patcher 1.1.4
+
+- 之前：应用里只写出纯 Dart 依赖的某个构造函数而不调用它时（`items.map(Item.new)`、`create: Api.new`），任何补丁都成不了 lean 补丁，只改一个字符串也不行，`patch` 每次都生成 whole 补丁。
+- 现在：此后构建的宿主像保留被调用的构造函数一样保留它，补丁是 lean 补丁。更早构建的宿主需要重新构建才生效。
+
+### bundle id 带连字符时 `build ios` 失败
+
+**修复** · CLI、iOS 插件、Android 插件 · 2026-12-10 · flutter_patcher 1.1.4
+
+- 之前：bundle id 带连字符（`com.example.my-app`）或某一段以数字开头时，`build ios` 报 `BUILD_FAILED: Build failed (FormatException)`。CLI 和两个插件都按 Android application id 的规则检查这个 id。
+- 现在：id 按平台自己的写法接受。`build` 仍然要求构建出的应用就是这个 id，宿主也仍然只在 id 是它自己的时才使用宿主策略；原来那条规则要保证的就是这两点。
+- 两个平台上都不可能出现的 id（带空格、引号）报 `BUILD_CONFIG_INVALID`，并写出这个 id。
+
 ## 1.1.3
 
 1.1.3 让字节码补丁可以使用 Flutter 和宿主保留的插件的全部代码，支持 pub workspace 中的应用和用 Cargokit 构建的插件，并修复了字节码补丁的三个故障。

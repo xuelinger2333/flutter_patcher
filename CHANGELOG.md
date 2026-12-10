@@ -1,5 +1,68 @@
 > Chinese version: [CHANGELOG-zh.md](CHANGELOG-zh.md)
 
+## 1.1.4
+
+1.1.4 builds bytecode hosts of apps with many dependencies, which are also smaller, and iOS hosts whose bundle id has a hyphen.
+
+### `build` failed for an app with many dependencies
+
+**Fixed** · CLI, tools · 2026-12-10 · flutter_patcher 1.1.4
+
+- Before: `build` of a bytecode host failed with `BASELINE_INVALID: Invalid
+  JSON object: interface_detailed.json` when the app has many pure-Dart
+  dependencies (generated API clients, for one). The file that lists what
+  a patch may use of the host passed 64 MB, and the CLI read it whole.
+- Now: the CLI does not read that file or `compiler_interface.json`. It
+  records their hashes in the baseline like the other files, and `patch`
+  checks the hashes as before. The tools write the file on one line.
+
+### A bytecode host keeps less of its pure-Dart dependencies
+
+**Changed** · tools · 2026-12-10 · flutter_patcher 1.1.4
+
+- Before: a host kept, of a pure-Dart dependency, what the app's code used
+  and also what the dependencies used of themselves and of each other,
+  which is most of every dependency.
+- Now: a host keeps what the app's code uses. Measured on an app that
+  calls ten constructors of `googleapis` (Android, arm64): `libapp.so`
+  went from 55.2 MB to 38.9 MB.
+- A patch that uses, of a pure-Dart dependency, something the host's code
+  never used is no longer a lean patch: `patch` makes it a whole patch,
+  which carries the dependencies and is larger (in the same app, 6.5 MB
+  where a lean patch is 0.5 MB). `patch` chooses as before; nothing is
+  refused that was accepted.
+- This comes with the tools, which every `build` downloads: a 1.1.3
+  `build` from now on makes such a host too. Hosts already built are
+  patched as before, with what they kept.
+
+Docs: [Two patch strategies](doc/architecture.md#two-patch-strategies)
+
+### Every patch carried the dependencies where the app tears off a constructor
+
+**Fixed** · tools · 2026-12-10 · flutter_patcher 1.1.4
+
+- Before: in an app that names a constructor of a pure-Dart dependency
+  without calling it (`items.map(Item.new)`, `create: Api.new`), no patch
+  was a lean patch, not even one that changes a string. `patch` made a
+  whole patch of each.
+- Now: a host built from now on keeps such a constructor as it keeps a
+  called one, and its patches are lean. A host built before needs a new
+  build for this.
+
+### `build ios` failed for a bundle id with a hyphen
+
+**Fixed** · CLI, iOS plugin, Android plugin · 2026-12-10 · flutter_patcher 1.1.4
+
+- Before: `build ios` failed with `BUILD_FAILED: Build failed
+  (FormatException)` when the bundle id has a hyphen
+  (`com.example.my-app`) or a part that starts with a digit. The CLI and
+  both plugins held the id to the rules of an Android application id.
+- Now: an id is taken as the platform writes it. `build` still requires
+  the built app to carry the id, and a host still uses its policy only
+  when the id is its own; these two checks are what the rule was for.
+- An id that cannot be one on either platform (a space, a quote) fails
+  with `BUILD_CONFIG_INVALID` and names the id.
+
 ## 1.1.3
 
 1.1.3 lets a bytecode patch use any code of Flutter and of the plugins its host keeps, builds an app in a pub workspace and a plugin built with Cargokit, and fixes three failures of bytecode patches.

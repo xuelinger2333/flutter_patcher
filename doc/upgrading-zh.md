@@ -27,6 +27,10 @@
 
 已用 1.1.2 上线的 App 继续用 flutter_patcher 1.1.2 打补丁，原因相同：在该版本的代码中，`pubspec.yaml` 保持依赖 `flutter_patcher: 1.1.2`，否则补丁报 `PATCH_NATIVE_CHANGE`。下一次 `build` 生成 1.1.3 宿主。从 1.1.3 起字节码宿主完整保留 Flutter 和插件，体积会变大，见[更新日志](../CHANGELOG-zh.md)。
 
+## 从 1.1.3 升级到 1.1.4
+
+已用 1.1.3 上线的 App 继续用 flutter_patcher 1.1.3 打补丁，原因相同：在该版本的代码中，`pubspec.yaml` 保持依赖 `flutter_patcher: 1.1.3`，否则补丁报 `PATCH_NATIVE_CHANGE`。下一次 `build` 生成 1.1.4 宿主。1.1.4 的字节码宿主只保留纯 Dart 依赖中应用用到的部分，补丁新用到其余部分时会带上这些包，体积更大，见[更新日志](../CHANGELOG-zh.md)。
+
 ## 相关
 
 - [生产部署](production-playbook-zh.md)：用 1.1 构建上线版本并下发补丁。
