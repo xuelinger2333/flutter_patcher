@@ -52,8 +52,9 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
             }
             val scope = scopeKeys.associateWith { if (it == "fingerprint") wrapper.getString(it) else policy.getValue(it) }
             fun matches(key: String, pattern: String) = Regex(pattern).matches(scope.getValue(key))
+            // The application id is not matched against a grammar: [load] takes
+            // the policy only when the id is this app's own.
             require(matches("fingerprint", "[0-9a-f]{64}")) { "Fingerprint" }
-            require(matches("application_id", "[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")) { "Application" }
             require(matches("channel", "[A-Za-z0-9_]{1,64}") && matches("flavor", "[A-Za-z0-9_]{1,64}")) { "Channel/flavor" }
             require(matches("version_code", "[1-9][0-9]{0,9}") &&
                 scope.getValue("version_code").toLong() <= 2100000000) { "Version code" }

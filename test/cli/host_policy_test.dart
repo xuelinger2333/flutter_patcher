@@ -67,7 +67,9 @@ void main() {
       {'flavor': 'a-b'},
       {'channel': 'b-c'},
       {'channel': 'c' * 65},
-      {'application_id': 'example'},
+      {'application_id': ''},
+      {'application_id': 'com.example.my app'},
+      {'application_id': r'com.example."app'},
     ]) {
       final values = {...fields};
       change.forEach((k, v) => v == null ? values.remove(k) : values[k] = v);
@@ -80,6 +82,39 @@ void main() {
     expect(
       HostPolicy({...fields, 'abi': 'ios-arm64'}).fields['abi'],
       'ios-arm64',
+    );
+  });
+
+  test('an application id is whatever the platform writes one with', () async {
+    // An iOS bundle id has hyphens and digits where an Android id has not;
+    // which of them the built app carries is checked against the build.
+    for (final id in [
+      'com.example.my-app',
+      'com.example.my_app',
+      '9gag.app2',
+    ]) {
+      final policy = HostPolicy({...fields, 'application_id': id});
+      expect(HostPolicy.parse(policy.canonical).fields['application_id'], id);
+    }
+    final project = await Directory.systemTemp.createTemp('policy-id-');
+    addTearDown(() => project.delete(recursive: true));
+    await expectLater(
+      HostPolicy.of(
+        project.path,
+        await ProjectConfig.load(project.path),
+        platform: 'ios',
+        applicationId: 'com.example.my app',
+        versionCode: '1',
+      ),
+      throwsA(
+        isA<Failure>()
+            .having((f) => f.code, 'code', 'BUILD_CONFIG_INVALID')
+            .having(
+              (f) => f.message,
+              'message',
+              contains('com.example.my app'),
+            ),
+      ),
     );
   });
 

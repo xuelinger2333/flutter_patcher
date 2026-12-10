@@ -158,11 +158,20 @@ test("only schema 2 with exactly its fields is accepted") {
   bad += [
     with("schema", "3"), with("channel", nil), with("extra", "x"), with("fptc_key", "AAAA"),
     with("abi", "arm64-v8a"), with("strategy", "so"), with("version_code", "07"), with("flavor", "a b"), with("flavor", "a-b"), with("channel", "b-c"),
-    with("application_id", "example"),
+    with("application_id", "com.example.\"app"),
   ]
   for policy in bad { check((try? HostTrustConfig.parse(trust(policy))) == nil, "\(policy)") }
   check((try? HostTrustConfig.parse(trust(fields, fingerprint: String(repeating: "AB", count: 32)))) == nil, "fp")
   check((try? HostTrustConfig.parse(trust(fields, url: "ftp://example.com"))) == nil, "url")
+}
+
+test("a bundle id is not held to a grammar") {
+  // load() takes the policy only when the id is the running app's own.
+  for id in ["com.example.my-app", "com.example.my_app", "9gag.app2"] {
+    var policy = fields
+    policy["application_id"] = id
+    check(try HostTrustConfig.parse(trust(policy)).scope["application_id"] == id, id)
+  }
 }
 
 // MARK: device rules

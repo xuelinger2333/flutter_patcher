@@ -17,6 +17,13 @@ const platformOfAbi = {'arm64-v8a': 'android', 'ios-arm64': 'ios'};
 /// none.
 const scopeNamePattern = '[A-Za-z0-9_]{1,64}';
 
+/// An Android application id or iOS bundle id. What a valid one is, the
+/// platform decides: `build` requires the built app to carry this id, and a
+/// host uses its policy only when the id is its own. Here it is what both
+/// platforms' ids are written with (iOS has `-`, Android `_`), which the
+/// policy's JSON writes as it is.
+const applicationIdPattern = '[A-Za-z0-9._-]{1,255}';
+
 /// What names a host build: its policy fields and its compile fingerprint.
 const scopeKeys = {
   'application_id',
@@ -57,11 +64,9 @@ class HostPolicy {
       'iOS hosts load bytecode only',
     );
     check(
-      matches(
-        'application_id',
-        r'[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+',
-      ),
-      'application_id',
+      matches('application_id', applicationIdPattern),
+      'application id "${fields['application_id']}" takes letters, digits, '
+      '. _ and - only',
     );
     check(
       matches('channel', scopeNamePattern) &&
@@ -122,18 +127,14 @@ class HostPolicy {
     final fields = (value as Map).cast<String, String>();
     // A developer's own 1.0 file still builds a 1.1 host; [parse] rejects
     // schema 1 instead, a 1.0 host's policy, which only 1.0.0+1 patches.
-    try {
-      return HostPolicy(
-        fields['schema'] == '1'
-            ? ({...fields}
-                ..remove('root_key')
-                ..remove('keys')
-                ..['schema'] = '2')
-            : fields,
-      );
-    } on FormatException catch (error) {
-      throw Failure('BUILD_CONFIG_INVALID', error.message);
-    }
+    return _checked(
+      fields['schema'] == '1'
+          ? ({...fields}
+              ..remove('root_key')
+              ..remove('keys')
+              ..['schema'] = '2')
+          : fields,
+    );
   }
 
   /// The policy of a [project] built without one: the app identity and
@@ -165,7 +166,7 @@ class HostPolicy {
     }
     applicationId ??= await projectApplicationId(project, platform);
     versionCode ??= await buildNumber(project);
-    return HostPolicy({
+    return _checked({
       'schema': '2',
       'strategy': strategy,
       'abi': platform == 'ios' ? 'ios-arm64' : 'arm64-v8a',
@@ -175,6 +176,16 @@ class HostPolicy {
       'channel': channel ?? 'production',
       'fptc_key': config.hostKey ?? '-',
     });
+  }
+
+  /// The policy of [fields] a developer gave: what is wrong with them is
+  /// theirs to read.
+  static HostPolicy _checked(Map<String, String> fields) {
+    try {
+      return HostPolicy(fields);
+    } on FormatException catch (error) {
+      throw Failure('BUILD_CONFIG_INVALID', '${error.message}.');
+    }
   }
 }
 

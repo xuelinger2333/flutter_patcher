@@ -57,10 +57,18 @@ class HostTrustConfigTest {
             fields + ("flavor" to "a b"),
             fields + ("flavor" to "a-b"),
             fields + ("channel" to "b-c"),
-            fields + ("application_id" to "example"),
+            fields + ("application_id" to "com.example.\"app"),
         )
         for (policy in rejected) {
             assertFailsWith<Exception>(policy.toString()) { HostTrustConfig.parse(trust(policy)) }
+        }
+    }
+
+    @Test fun anApplicationIdIsNotHeldToAGrammar() {
+        // load() takes the policy only when the id is the installed app's own.
+        for (id in listOf("com.example.my_app", "com.example.my-app", "9gag.app2")) {
+            val host = HostTrustConfig.parse(trust(fields + ("application_id" to id)))
+            assertEquals(id, host.scope["application_id"])
         }
     }
 
