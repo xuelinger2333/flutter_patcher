@@ -26,6 +26,16 @@
   written complete, as before.
 - The hosts already released need no rebuild.
 
+### The maintainer command `interface` is gone
+
+**Removed** · CLI · flutter_patcher 1.1.5
+
+- Before: `interface` checked a host interface on its own. The documentation
+  never described it, and `build` does not use it. `doctor` prepared the files
+  it needed on every run.
+- Now: the command fails with `USAGE_ERROR`, and `doctor` no longer has the
+  `yaml_cache` check. `build` still makes each host's interface.
+
 ## 1.1.4
 
 1.1.4 builds bytecode hosts of apps with many dependencies, which are also smaller, and iOS hosts whose bundle id has a hyphen.

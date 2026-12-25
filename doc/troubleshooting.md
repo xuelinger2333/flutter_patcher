@@ -283,7 +283,7 @@ To see how the device judges a file, pass its first 146 bytes to `FlutterPatcher
 | `SDK_PREPARE_FAILED` | The Flutter SDK copy flutter_patcher builds with cannot be prepared | Check the network and disk space, then retry |
 | `ENGINE_ARTIFACT_MISSING` | No flutter_patcher engine exists for this Flutter version, or it cannot be downloaded | Use Flutter 3.47.0 to 3.50.1; check the network |
 | `ARTIFACT_INDEX_UNREACHABLE` | `build` or `patch` cannot download the artifact index, the list of current engines and tools | Check the network and run again. `--offline` uses the index cached on this machine, whose tools may be older than the current ones |
-| `ENGINE_ARTIFACT_MISMATCH`<br>`ARTIFACT_HASH_MISMATCH`<br>`ARTIFACT_INVALID`<br>`ENGINE_MANIFEST_INVALID`<br>`TOOLS_ARTIFACT_MISSING`<br>`TOOLS_VERSION_UNSUPPORTED`<br>`YAML_CACHE_INVALID`<br>`YAML_GENERATION_FAILED`<br>`EMBEDDING_POM_UNAVAILABLE` | A downloaded engine or tool file is incomplete or fails its checksum | Check the network and retry; a damaged cache entry is set aside and downloaded again |
+| `ENGINE_ARTIFACT_MISMATCH`<br>`ARTIFACT_HASH_MISMATCH`<br>`ARTIFACT_INVALID`<br>`ENGINE_MANIFEST_INVALID`<br>`TOOLS_ARTIFACT_MISSING`<br>`TOOLS_VERSION_UNSUPPORTED`<br>`EMBEDDING_POM_UNAVAILABLE` | A downloaded engine or tool file is incomplete or fails its checksum | Check the network and retry; a damaged cache entry is set aside and downloaded again |
 | `CACHE_INVALID` | A path the command uses (cache, project, store, keys, output or receipt) is or passes through a symbolic link | Use the real path |
 | `HOST_UNSUPPORTED` | The command does not run on this OS or CPU | See [`HOST_UNSUPPORTED`](#host_unsupported) |
 | `ANDROID_SDK_MISSING` | The Android SDK or its `build-tools` is not found | Set `ANDROID_HOME`, or run `flutter config --android-sdk` |
@@ -295,7 +295,6 @@ To see how the device judges a file, pass its first 146 bytes to `FlutterPatcher
 | `CONFIG_INVALID` | `flutter_patcher.yaml` is invalid (an unknown setting, a value of the wrong type, a `trust` without a valid `patch`), an option is invalid, or `HOME`/`USERPROFILE` is not set | Correct what `message` names |
 | `USAGE_ERROR` | The command line is wrong, including a command or option removed in 1.1 | Run the command with `--help`; see [Removed in 1.1](cli.md#removed-in-11) |
 | `DOCTOR_FAILED` | `doctor` hit an unexpected error | Read `message` |
-| `INTERFACE_INPUT_MISSING`<br>`INTERFACE_GENERATION_FAILED`<br>`INTERFACE_INDEX_FAILED`<br>`INTERFACE_VALIDATION_FAILED`<br>`INTERFACE_NOT_CONVERGED`<br>`INTERFACE_NO_PROGRESS` | The maintainer command `interface` failed | Maintainers only; read `message` |
 
 ### Keys and signing
 

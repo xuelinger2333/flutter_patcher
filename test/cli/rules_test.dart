@@ -239,10 +239,6 @@ void main() {
       ]);
       rules.check(PatchStage.result, facts());
       expect(rules.warnings.map((w) => w['message']), ['one', 'two']);
-      expect(
-        PatchRules.describe().map((r) => r['code']),
-        containsAll(['PATCH_NATIVE_CHANGE', 'PATCH_NO_CHANGES']),
-      );
     });
   });
 }

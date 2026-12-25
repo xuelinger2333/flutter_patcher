@@ -331,17 +331,6 @@ class PatchRules {
       }
     }
   }
-
-  /// The rule table, for documentation and the report.
-  static List<Map<String, Object>> describe() => [
-    for (final r in patchRules)
-      {
-        'code': r.code,
-        'stage': r.stage.name,
-        'strategies': r.strategies.toList()..sort(),
-        'severity': r.reject ? 'reject' : 'warn',
-      },
-  ];
 }
 
 /// The first few rejection reasons of a tools report, one line each.

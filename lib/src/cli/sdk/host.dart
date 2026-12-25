@@ -95,10 +95,6 @@ class HostIdentity {
   String toString() => key;
 }
 
-/// Home directory for the managed cache. Windows has no `HOME`.
-String? hostHome() =>
-    Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
-
 /// The single host-support gate for every command. A command that builds
 /// or patches for one platform passes it as [target]; other commands need a
 /// host verified for any platform.

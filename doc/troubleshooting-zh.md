@@ -283,7 +283,7 @@ WARNING: BASELINE_STORE_LOCAL: this host's baseline is kept only in …; every p
 | `SDK_PREPARE_FAILED` | flutter_patcher 用于构建的 Flutter SDK 副本无法准备 | 检查网络和磁盘空间后重试 |
 | `ENGINE_ARTIFACT_MISSING` | 这个 Flutter 版本没有对应的 flutter_patcher 引擎，或无法下载 | 使用 Flutter 3.47.0 到 3.50.1；检查网络 |
 | `ARTIFACT_INDEX_UNREACHABLE` | `build` 或 `patch` 无法下载制品索引，即当前引擎和工具的列表 | 检查网络后重新运行。`--offline` 使用本机缓存的索引，其中的工具可能比当前的旧 |
-| `ENGINE_ARTIFACT_MISMATCH`<br>`ARTIFACT_HASH_MISMATCH`<br>`ARTIFACT_INVALID`<br>`ENGINE_MANIFEST_INVALID`<br>`TOOLS_ARTIFACT_MISSING`<br>`TOOLS_VERSION_UNSUPPORTED`<br>`YAML_CACHE_INVALID`<br>`YAML_GENERATION_FAILED`<br>`EMBEDDING_POM_UNAVAILABLE` | 下载的引擎或工具文件不完整，或校验和不符 | 检查网络后重试；损坏的缓存条目会被隔离并重新下载 |
+| `ENGINE_ARTIFACT_MISMATCH`<br>`ARTIFACT_HASH_MISMATCH`<br>`ARTIFACT_INVALID`<br>`ENGINE_MANIFEST_INVALID`<br>`TOOLS_ARTIFACT_MISSING`<br>`TOOLS_VERSION_UNSUPPORTED`<br>`EMBEDDING_POM_UNAVAILABLE` | 下载的引擎或工具文件不完整，或校验和不符 | 检查网络后重试；损坏的缓存条目会被隔离并重新下载 |
 | `CACHE_INVALID` | 命令使用的某个路径（缓存、项目、存储、密钥、输出或 receipt）是符号链接，或经过符号链接 | 使用真实路径 |
 | `HOST_UNSUPPORTED` | 该命令不能在这个操作系统或 CPU 上运行 | 见 [`HOST_UNSUPPORTED`](#host_unsupported) |
 | `ANDROID_SDK_MISSING` | 找不到 Android SDK 或其 `build-tools` | 设置 `ANDROID_HOME`，或运行 `flutter config --android-sdk` |
@@ -295,7 +295,6 @@ WARNING: BASELINE_STORE_LOCAL: this host's baseline is kept only in …; every p
 | `CONFIG_INVALID` | `flutter_patcher.yaml` 无效（未知的配置项、类型错误的值、没有有效 `patch` 的 `trust`），选项无效，或没有设置 `HOME`/`USERPROFILE` | 按 `message` 指出的内容修正 |
 | `USAGE_ERROR` | 命令行有误，包括使用了 1.1 中删除的命令或选项 | 用 `--help` 运行该命令；见[1.1 中删除的内容](cli-zh.md#11-中删除的内容) |
 | `DOCTOR_FAILED` | `doctor` 遇到意外错误 | 阅读 `message` |
-| `INTERFACE_INPUT_MISSING`<br>`INTERFACE_GENERATION_FAILED`<br>`INTERFACE_INDEX_FAILED`<br>`INTERFACE_VALIDATION_FAILED`<br>`INTERFACE_NOT_CONVERGED`<br>`INTERFACE_NO_PROGRESS` | 维护者命令 `interface` 失败 | 仅维护者使用；阅读 `message` |
 
 ### 密钥和签名
 

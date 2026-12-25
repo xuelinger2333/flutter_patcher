@@ -24,7 +24,6 @@ typedef _Module = ({
 class BytecodeProducer implements CodeProducer {
   BytecodeProducer(this.run);
   final PatchRun run;
-  late final String usage;
   late final Map<String, dynamic> compileReceipt;
   late Set<String> own;
   Set<String>? wholeOwn;
@@ -56,7 +55,7 @@ class BytecodeProducer implements CodeProducer {
       'BASELINE_NOT_RELEASE',
       'A baseline archived by build ${run.req.platform} is required',
     );
-    usage = await _p.commands.run(_p.sdk.dart, [_p.tool, '--help']);
+    final usage = await _p.commands.run(_p.sdk.dart, [_p.tool, '--help']);
     require(
       usage.contains('compile-patch'),
       'TOOLS_VERSION_UNSUPPORTED',
@@ -218,9 +217,9 @@ class BytecodeProducer implements CodeProducer {
     );
   }
 
-  Future<Map<String, dynamic>> _compile(bool emit) async {
+  Future<Map<String, dynamic>> _compile() async {
     final req = run.req, work = run.work;
-    run.phase = '$tier-${emit ? 'emit' : 'check'}';
+    run.phase = '$tier-emit';
     final m = await _module(tier);
     final names = m.names;
     await File(p.join(m.dir, run.app, '__patch_entry.dart')).writeAsString(
@@ -234,31 +233,26 @@ class BytecodeProducer implements CodeProducer {
     );
     // As for the baseline kernel: virtual source URIs keep the run's work
     // path (and the developer's directories) out of the shipped module.
-    final virtual = usage.contains('filesystem_roots')
-        ? await VirtualPackages.write(m.remap['packages'] as String, [
-            p.absolute(work),
-            p.absolute(_p.cache),
-          ])
-        : null;
+    final virtual = await VirtualPackages.write(m.remap['packages'] as String, [
+      p.absolute(work),
+      p.absolute(_p.cache),
+    ]);
     final input = p.join(work, '${run.phase}-request.json'),
         output = p.join(work, '${run.phase}-report.json');
     await writeObject(input, {
       'tier': tier,
       // Lets the whole tier drop Flutter's code for other platforms.
       'target_os': req.platform,
-      if (usage.contains('environment_defines'))
-        'environment_defines': run.inputs.compileDefines,
-      'emit': emit,
+      'environment_defines': run.inputs.compileDefines,
+      'emit': true,
       'source_positions': req.sourcePositions,
       // Tools call this module identity 'seq'; it is not patch_seq.
       'seq': req.moduleId,
       'fingerprint': run.resolved.fingerprint,
       'entry': 'package:${names[run.app]}/__patch_entry.dart',
-      'packages': virtual?.packagesUri ?? m.remap['packages'],
-      if (virtual != null) ...{
-        'filesystem_scheme': virtualScheme,
-        'filesystem_roots': virtual.roots,
-      },
+      'packages': virtual.packagesUri,
+      'filesystem_scheme': virtualScheme,
+      'filesystem_roots': virtual.roots,
       'baseline': p.join(_baseline, 'app.dill'),
       'interface': p.join(_baseline, 'dynamic_interface.yaml'),
       'compiler_interface': p.join(_baseline, 'compiler_interface.json'),
@@ -270,7 +264,6 @@ class BytecodeProducer implements CodeProducer {
       'own': names.values.toList(),
       'original_own': (tier == 'lean' ? own : wholeOwn!).toList(),
       'out': p.join(work, 'module.bc'),
-      if (!emit) 'kernel_out': p.join(work, '$tier-analysis.dill'),
     });
     final result = await _p.commands.runResult(_p.sdk.dart, [
       _p.tool,
@@ -337,7 +330,7 @@ class BytecodeProducer implements CodeProducer {
         extraEnvironment: run.inputs.flutterEnvironment,
       ),
     );
-    final compiling = _compile(true);
+    final compiling = _compile();
     try {
       await bundling;
     } catch (_) {
@@ -349,7 +342,7 @@ class BytecodeProducer implements CodeProducer {
     // used through the host interface, and may pass.
     if (outcome['status'] != 'compiled' && tier == 'lean' && wholeOwn != null) {
       tier = 'whole';
-      outcome = await _compile(true);
+      outcome = await _compile();
     }
     run.facts
       ..tier = tier

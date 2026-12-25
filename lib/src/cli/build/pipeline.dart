@@ -223,10 +223,6 @@ class BuildPipeline {
         'TOOLS_VERSION_UNSUPPORTED',
         'CI tools with build inspection are required.',
       );
-      // Older tools cannot read back virtual source URIs; they keep the
-      // path-dependent baseline kernel.
-      final virtualTool = usage.contains('--filesystem-root');
-      VirtualPackages? virtual;
       final project = await workspace.copyPackage(
         request.project,
         application: true,
@@ -297,57 +293,23 @@ class BuildPipeline {
       await Directory(baseline).create();
       final analysis = p.join(work, 'analysis.dill');
       const entry = 'package:dynamic_modules/host.dart';
-      Future<void> compile(
-        String output, {
-        String? iface,
-        String? dump,
-        bool linked = false,
-      }) async {
-        if (!linked) {
-          await run(sdk.dart, [
-            tool,
-            'compile-baseline',
-            '--platform',
-            platform,
-            '--target',
-            'flutter',
-            '--no-aot',
-            '--no-tfa',
-            '--no-link-platform',
-            ...defineArgs(inputs.compileDefines),
-            if (virtual != null) ...virtual.compilerArgs,
-            '--packages',
-            virtual?.packagesUri ?? packages,
-            if (iface != null) ...['--dynamic-interface', iface],
-            if (dump != null) ...['--dump-detailed-dynamic-interface', dump],
-            '--output',
-            output,
-            entry,
-          ], cwd: project);
-          return;
-        }
-        await run(sdk.dartAotRuntime, [
-          frontend,
-          '--sdk-root',
-          '${p.dirname(platform)}/',
-          '--target',
-          'flutter',
-          '--no-aot',
-          '--no-tfa',
-          linked ? '--link-platform' : '--no-link-platform',
-          ...defineArgs(inputs.compileDefines),
-          '--packages',
-          packages,
-          if (iface != null) ...['--dynamic-interface', iface],
-          if (dump != null) ...['--dump-detailed-dynamic-interface', dump],
-          '--output-dill',
-          output,
-          entry,
-        ], cwd: project);
-      }
-
       phase = 'analysis';
-      await compile(analysis, linked: true);
+      await run(sdk.dartAotRuntime, [
+        frontend,
+        '--sdk-root',
+        '${p.dirname(platform)}/',
+        '--target',
+        'flutter',
+        '--no-aot',
+        '--no-tfa',
+        '--link-platform',
+        ...defineArgs(inputs.compileDefines),
+        '--packages',
+        packages,
+        '--output-dill',
+        analysis,
+        entry,
+      ], cwd: project);
       final refs = p.join(work, 'referenced.yaml'),
           trimRefs = p.join(work, 'referenced-trim.yaml'),
           protocol = p.join(work, 'protocol.yaml');
@@ -357,7 +319,7 @@ class BuildPipeline {
         analysis,
         '--own',
         package,
-        if (pins.free.isNotEmpty && usage.contains('--scan')) ...[
+        if (pins.free.isNotEmpty) ...[
           '--scan',
           (pins.free.toList()..sort()).join(','),
         ],
@@ -407,20 +369,35 @@ class BuildPipeline {
         p.join(baseline, 'interface_detailed.json'),
       ]);
       phase = 'baseline-kernel';
-      if (virtualTool) {
-        virtual = await VirtualPackages.write(packages, [
-          p.absolute(work),
-          p.absolute(cache),
-        ]);
-      }
-      await compile(
+      final virtual = await VirtualPackages.write(packages, [
+        p.absolute(work),
+        p.absolute(cache),
+      ]);
+      await run(sdk.dart, [
+        tool,
+        'compile-baseline',
+        '--platform',
+        platform,
+        '--target',
+        'flutter',
+        '--no-aot',
+        '--no-tfa',
+        '--no-link-platform',
+        ...defineArgs(inputs.compileDefines),
+        ...virtual.compilerArgs,
+        '--packages',
+        virtual.packagesUri,
+        '--dynamic-interface',
+        iface,
+        '--dump-detailed-dynamic-interface',
+        p.join(baseline, 'compiler_interface.json'),
+        '--output',
         p.join(baseline, 'app.dill'),
-        iface: iface,
-        dump: p.join(baseline, 'compiler_interface.json'),
-      );
+        entry,
+      ], cwd: project);
       await call([
         'inspect-build',
-        if (virtual != null) ...virtual.compilerArgs,
+        ...virtual.compilerArgs,
         '--dill',
         p.join(baseline, 'app.dill'),
         '--packages',
@@ -506,7 +483,7 @@ class BuildPipeline {
           : await verifyPackage(apk, baseline, request, hostTrust);
       await call([
         'inspect-build',
-        if (virtual != null) ...virtual.compilerArgs,
+        ...virtual.compilerArgs,
         '--dill',
         p.join(baseline, 'app.dill'),
         '--packages',
@@ -523,8 +500,7 @@ class BuildPipeline {
       await File(hostDump).copy(p.join(baseline, 'compiler_interface.json'));
       // Patches read only package names from it; the virtual copy keeps
       // per-run work paths out of the archived baseline.
-      await File(virtual?.path ?? packages)
-          .copy(p.join(baseline, 'package_config.json'));
+      await File(virtual.path).copy(p.join(baseline, 'package_config.json'));
       final receipt = <String, dynamic>{
         ...apkInfo,
         ...kernel,

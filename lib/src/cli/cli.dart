@@ -8,7 +8,6 @@ import 'core.dart';
 import 'sdk/artifacts.dart';
 import 'sdk/host.dart';
 import 'sdk/environment.dart';
-import 'interfaces/pipeline.dart';
 import 'baseline/command.dart';
 import 'baseline/repository.dart';
 import 'baseline/split.dart';
@@ -176,20 +175,6 @@ ArgParser parser() {
       'project',
       help: 'Optional application directory whose patch key is checked.',
     );
-  final interfaces = environmentOptions()
-    ..addOption('dill', help: 'Unannotated baseline app.dill.')
-    ..addOption(
-      'module',
-      help: 'Dart module source to validate the new host interface against.',
-    )
-    ..addOption('packages', help: 'Module package_config.json.')
-    ..addOption('own', help: 'Comma-separated application package names.')
-    ..addOption(
-      'out',
-      help: 'New output directory; defaults under .dart_tool/flutter_patcher.',
-    )
-    ..addOption('mode', defaultsTo: 'lean', allowed: ['lean', 'whole'])
-    ..addOption('max-rounds', defaultsTo: '5');
   return ArgParser()
     ..addFlag('help', abbr: 'h', negatable: false)
     ..addFlag('version', negatable: false)
@@ -200,8 +185,7 @@ ArgParser parser() {
     ..addCommand('serve', serveOptions())
     ..addCommand('baseline', baselineOptions())
     ..addCommand('init', initOptions())
-    ..addCommand('keys', keysOptions())
-    ..addCommand('interface', interfaces);
+    ..addCommand('keys', keysOptions());
 }
 
 /// [arguments] parsed by [parser]. A `--` is no argument: build takes
@@ -240,7 +224,7 @@ Future<int> runCli(List<String> arguments) async {
     }
     if (parsed['help'] == true || parsed.command == null) {
       stdout.writeln(
-        'flutter_patcher init [--project <dir>]\nflutter_patcher keys export|import|status [options]\nflutter_patcher doctor [options]\nflutter_patcher interface [options]\nflutter_patcher baseline [options]\nflutter_patcher build android|appbundle|ios [options]\nflutter_patcher patch android|ios [--withdraw] [options]\nflutter_patcher publish [--patch <dir>] [--withdraw] [--seq <n>] [--yes] [options]\nflutter_patcher serve [--port <port>] [--project <dir>]\n\n${args.commands['doctor']!.usage}',
+        'flutter_patcher init [--project <dir>]\nflutter_patcher keys export|import|status [options]\nflutter_patcher doctor [options]\nflutter_patcher baseline [options]\nflutter_patcher build android|appbundle|ios [options]\nflutter_patcher patch android|ios [--withdraw] [options]\nflutter_patcher publish [--patch <dir>] [--withdraw] [--seq <n>] [--yes] [options]\nflutter_patcher serve [--port <port>] [--project <dir>]\n\n${args.commands['doctor']!.usage}',
       );
       return 0;
     }
@@ -298,10 +282,7 @@ Future<int> runCli(List<String> arguments) async {
     if (parsed.command!.name == 'baseline') {
       return await baselineCommand(parsed.command!);
     }
-    return await doctor(
-      parsed.command!,
-      generateInterface: parsed.command!.name == 'interface',
-    );
+    return await doctor(parsed.command!);
   } on FormatException catch (error) {
     stderr.writeln('USAGE_ERROR: ${error.message}');
     return 2;
@@ -311,13 +292,13 @@ Future<int> runCli(List<String> arguments) async {
   }
 }
 
-Future<int> doctor(ArgResults args, {bool generateInterface = false}) async {
+Future<int> doctor(ArgResults args) async {
   final checks = <Map<String, dynamic>>[];
   final watch = Stopwatch()..start();
   final downloads = Downloads(offline: args['offline'] as bool);
   final report = <String, dynamic>{
-    'command': generateInterface ? 'interface' : 'doctor',
-    'scope': generateInterface ? 'interface preparation' : 'toolchain',
+    'command': 'doctor',
+    'scope': 'toolchain',
     'checks': checks,
   };
   RandomAccessFile? lock;
@@ -336,35 +317,6 @@ Future<int> doctor(ArgResults args, {bool generateInterface = false}) async {
   void pending(String id, String message) =>
       checks.add({'id': id, 'status': 'not_run', 'message': message});
   try {
-    InterfaceRequest? interfaceRequest;
-    if (generateInterface) {
-      String input(String name) {
-        final value = args[name] as String?;
-        require(
-          value != null && value.isNotEmpty,
-          'CONFIG_INVALID',
-          'Missing --$name',
-        );
-        return value!;
-      }
-
-      interfaceRequest = InterfaceRequest(
-        dill: p.absolute(input('dill')),
-        module: p.absolute(input('module')),
-        packages: p.absolute(input('packages')),
-        own: input('own').split(','),
-        mode: args['mode'] as String,
-        maxRounds: int.tryParse(args['max-rounds'] as String) ?? 0,
-        output: p.absolute(
-          args['out'] as String? ??
-              p.join(
-                '.dart_tool/flutter_patcher/interfaces',
-                DateTime.now().microsecondsSinceEpoch.toString(),
-              ),
-        ),
-      );
-      await interfaceRequest.validate();
-    }
     final host = requireSupportedHost();
     final cache = managedCache(args['cache-dir'] as String?);
     await rejectLinks(cache);
@@ -463,14 +415,6 @@ Future<int> doctor(ArgResults args, {bool generateInterface = false}) async {
         'Required tool subcommands/compiler flags are missing.',
       );
     }, 'Downloaded tool and bytecode help run without source packages');
-    await check('yaml_cache', () async {
-      report['yaml_cache'] = await environment.yamlCache(
-        sdk,
-        managed,
-        tool,
-        requireIndex: generateInterface,
-      );
-    }, 'SDK-specific protocol and platform YAML generated or validated');
     await check(
       'engine_pair',
       () => environment.pairSmoke(sdk, managed),
@@ -569,22 +513,6 @@ Future<int> doctor(ArgResults args, {bool generateInterface = false}) async {
           );
         }, 'CFBundleVersion is the integer build number');
       }
-    }
-    if (interfaceRequest != null) {
-      await check(
-        'interface',
-        () async {
-          report['interface'] = await InterfacePipeline(
-            commands,
-            sdk,
-            tool,
-            managed,
-            report['yaml_cache'] as String,
-            environment,
-          ).generate(interfaceRequest!);
-        },
-        'New host interface converged under bytecode validation; host/device execution not verified',
-      );
     }
     final config = project == null
         ? null
@@ -729,9 +657,7 @@ Future<int> doctor(ArgResults args, {bool generateInterface = false}) async {
     await lock?.close();
   }
   report.addAll({
-    'status': success
-        ? (generateInterface ? 'interface_validated' : 'toolchain_ready')
-        : 'failed',
+    'status': success ? 'toolchain_ready' : 'failed',
     'all_checks_complete': false,
     'network_requests': downloads.requests,
     'elapsed_ms': watch.elapsedMilliseconds,
@@ -744,42 +670,9 @@ Future<int> doctor(ArgResults args, {bool generateInterface = false}) async {
     }
     stdout.writeln(
       success
-          ? (generateInterface
-                ? 'Interface validated. Host build/device execution remain unverified.'
-                : 'Toolchain ready. Project/device checks above may remain unverified.')
+          ? 'Toolchain ready. Project/device checks above may remain unverified.'
           : 'Doctor failed.',
     );
   }
   return success ? 0 : 1;
-}
-
-Future<void> probeStore(Uri uri, bool offline) async {
-  if (uri.scheme == 'file') {
-    require(
-      await Directory.fromUri(uri).exists(),
-      'BASELINE_STORE_UNREACHABLE',
-      'Baseline directory does not exist.',
-    );
-    await Directory.fromUri(uri).list().take(1).toList();
-    return;
-  }
-  require(
-    !offline,
-    'BASELINE_STORE_UNREACHABLE',
-    'Remote store reachability cannot be verified offline.',
-  );
-  Downloads.validateUri(uri);
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
-  try {
-    final request = await client.openUrl('HEAD', uri);
-    request.followRedirects = false;
-    final response = await request.close().timeout(const Duration(seconds: 30));
-    require(
-      response.statusCode >= 200 && response.statusCode < 300,
-      'BASELINE_STORE_UNREACHABLE',
-      'Store returned HTTP ${response.statusCode}.',
-    );
-  } finally {
-    client.close(force: true);
-  }
 }
