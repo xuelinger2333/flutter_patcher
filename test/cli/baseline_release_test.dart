@@ -35,7 +35,7 @@ void main() {
     repository = f.repository;
   });
   tearDown(f.tearDown);
-  final save = f.save, writeLegacy = f.writeLegacy, policyBuild = f.policyBuild;
+  final save = f.save, policyBuild = f.policyBuild;
   final stored = f.stored;
 
   group('schema 5 compile and release objects', () {
@@ -267,100 +267,21 @@ void main() {
       );
     });
 
-    test(
-      'resolution works offline from the release and legacy caches',
-      () async {
-        final saved = await save('42');
-        final offline = BaselineRepository(repository.cache, null);
-        final resolved = await offline.resolve('prod', '42');
-        expect(resolved.format, 'release');
-        expect(resolved.compileRoot, saved['compile']['cache']);
-        expect(resolved.releaseRoot, saved['release']['cache']);
-        expect(resolved.releaseSha, saved['release']['manifest_sha256']);
-        await expectLater(
-          offline.resolve('prod', '42', expectedFingerprint: 'a' * 64),
-          fails('BASELINE_FINGERPRINT_MISMATCH'),
-        );
-        await expectLater(
-          offline.resolve('prod', '7'),
-          fails('BASELINE_NOT_FOUND'),
-        );
-
-        final legacyCache = p.join(temp.path, 'legacy-cache');
-        final fp = await writeLegacy(base.buildMetadata(), vc: '7');
-        final online = await BaselineRepository(
-          legacyCache,
-          store,
-        ).resolve('prod', '7');
-        expect(online.format, 'legacy');
-        final cachedOnly = BaselineRepository(legacyCache, null);
-        await expectLater(
-          cachedOnly.resolve('prod', '7'),
-          fails('BASELINE_NOT_FOUND'),
-        );
-        final fallback = await cachedOnly.resolve(
-          'prod',
-          '7',
-          expectedFingerprint: fp,
-        );
-        expect(fallback.format, 'legacy_fingerprint');
-        expect(fallback.compileRoot, p.join(legacyCache, fp));
-        expect(fallback.target, isNull);
-        expect(
-          online.target!['release_manifest_sha256'],
-          online.projection!.releaseSha,
-        );
-      },
-    );
-  });
-
-  group('legacy releases', () {
-    for (final schema in [2, 3]) {
-      test('schema $schema resolves for patch unchanged', () async {
-        final metadata = schema == 2
-            ? base.buildMetadata()
-            : await policyBuild();
-        final fp = await writeLegacy(metadata);
-        final resolved = await repository.resolve('prod', '42');
-        expect(resolved.format, 'legacy');
-        expect(resolved.fingerprint, fp);
-        expect(resolved.compileRoot, p.join(repository.cache, fp));
-        expect(resolved.releaseRoot, resolved.compileRoot);
-        expect(resolved.receipt['public_key'], base.testPublicKey);
-        expect(resolved.target!['version_code'], '42');
-      });
-    }
-
-    test(
-      'rebuilding a legacy slot is accepted only for the same build',
-      () async {
-        await writeLegacy(base.buildMetadata());
-        final before = await stored();
-        final again = await save('42');
-        expect(again['release_status'], 'existing_legacy');
-        expect(await stored(), before);
-        await File(p.join(input, 'libapp.so')).writeAsString('other binary');
-        await base.writeReceipt(input, overrides: {'apk_sha256': 'e' * 64});
-        await expectLater(save('42'), fails('BASELINE_RELEASE_CONFLICT'));
-        expect(await stored(), before);
-      },
-    );
-
-    test(
-      'a legacy sidecar and a differing release object are ambiguous',
-      () async {
-        await save('42');
-        await File(p.join(input, 'libapp.so')).writeAsString('other binary');
-        await base.writeReceipt(input, overrides: {'apk_sha256': 'e' * 64});
-        await writeLegacy(base.buildMetadata());
-        await expectLater(
-          BaselineRepository(
-            p.join(temp.path, 'fresh'),
-            store,
-          ).resolve('prod', '42'),
-          fails('BASELINE_RELEASE_AMBIGUOUS'),
-        );
-      },
-    );
+    test('resolution works offline from the cache', () async {
+      final saved = await save('42');
+      final offline = BaselineRepository(repository.cache, null);
+      final resolved = await offline.resolve('prod', '42');
+      expect(resolved.compileRoot, saved['compile']['cache']);
+      expect(resolved.releaseRoot, saved['release']['cache']);
+      expect(resolved.releaseSha, saved['release']['manifest_sha256']);
+      await expectLater(
+        offline.resolve('prod', '42', expectedFingerprint: 'a' * 64),
+        fails('BASELINE_FINGERPRINT_MISMATCH'),
+      );
+      await expectLater(
+        offline.resolve('prod', '7'),
+        fails('BASELINE_NOT_FOUND'),
+      );
+    });
   });
 }

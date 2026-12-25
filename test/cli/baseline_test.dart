@@ -17,8 +17,10 @@ import 'package:flutter_patcher/src/cli/baseline/repository.dart';
 import 'package:flutter_patcher/src/cli/baseline/split.dart';
 import 'package:flutter_patcher/src/cli/baseline/store.dart';
 
+/// Metadata of a completed build output (what build android archives).
 Map<String, dynamic> metadata() => {
-  'schema': 1,
+  'schema': 2,
+  'runtime_bootstrap': true,
   'flutter_version': '3.47.2',
   'engine_commit': 'a' * 40,
   'build_id': '11111111-1111-4111-8111-111111111111',
@@ -61,21 +63,10 @@ Future<void> fixture(String root) async {
     'schema': 1,
     'classes': ['package:app/main.dart::Widget'],
   });
-  await writeObject(
-    p.join(root, 'baseline.manifest.json'),
-    await createManifest(root, metadata()),
-  );
 }
 
 const testSeed = 'nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A=';
 const testPublicKey = '11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=';
-
-/// Metadata of a completed build output (what build android archives).
-Map<String, dynamic> buildMetadata() => {
-  ...metadata(),
-  'schema': 2,
-  'runtime_bootstrap': true,
-};
 
 /// [fixture] plus the build evidence a schema 2 build output carries.
 Future<void> buildFixture(String root, {String versionCode = '42'}) async {
@@ -161,6 +152,16 @@ void main() {
     store = CountingStore(FileBaselineStore(storePath));
     repository = BaselineRepository(p.join(temp.path, 'cache-a'), store);
   });
+
+  /// Directory of the verified compile object [input] archives as.
+  Future<String> compileObject() async =>
+      (await repository.save(
+            input,
+            metadata(),
+            flavor: 'prod',
+            versionCode: '42',
+          ))['compile']['cache']
+          as String;
   // Preserve these small test fixtures for diagnosis; no existing files removed.
   test('fingerprint fixed vector and every input participates', () {
     final value = fingerprint('1' * 64, '2' * 40, '3' * 64, '3.47.2');
@@ -183,33 +184,18 @@ void main() {
       throwsA(isA<Failure>()),
     );
   });
-  test('schema 4 framework reuse baselines are rejected', () async {
-    final root = p.join(temp.path, 'schema4');
-    await fixture(root);
-    final m = metadata()
-      ..['schema'] = 4
-      ..['runtime_bootstrap'] = true
-      ..['framework_partition_sha256'] = 'e' * 64;
-    await expectLater(
-      createManifest(root, m),
-      throwsA(
-        isA<Failure>().having(
-          (f) => f.code,
-          'code',
-          'BASELINE_SCHEMA_UNSUPPORTED',
-        ),
-      ),
-    );
-  });
   test('manifest is path independent and detects payload tampering', () async {
     final other = p.join(temp.path, 'other');
-    await fixture(other);
+    await buildFixture(other);
     expect(
-      canonical(await verifyBaseline(input)),
-      canonical(await verifyBaseline(other)),
+      canonical(await createManifest(input, metadata())),
+      canonical(await createManifest(other, metadata())),
     );
     await File(p.join(other, 'libapp.so')).writeAsString('changed');
-    await expectLater(verifyBaseline(other), throwsA(isA<Failure>()));
+    await expectLater(
+      createManifest(other, metadata()),
+      throwsA(isA<Failure>()),
+    );
   });
   test('interface files are hashed, not parsed', () async {
     // The tools read them; an application with many dependencies has them
@@ -218,13 +204,12 @@ void main() {
       await File(p.join(input, name)).writeAsString('not JSON');
     }
     final manifest = await createManifest(input, metadata());
-    expect(
-      manifest['files']['interface_detailed.json']['sha256'],
-      await hashFile(p.join(input, 'interface_detailed.json')),
-    );
-    await File(p.join(input, 'compiler_interface.json')).writeAsString('other');
-    await writeObject(p.join(input, 'manifest.json'), manifest);
-    await expectLater(verifyBaseline(input), throwsA(isA<Failure>()));
+    for (final name in ['interface_detailed.json', 'compiler_interface.json']) {
+      expect(
+        manifest['files'][name]['sha256'],
+        await hashFile(p.join(input, name)),
+      );
+    }
   });
   test(
     'SDK location is relative and hash is verified at new location',
@@ -239,16 +224,9 @@ void main() {
       await File(p.join(sdk, 'bin/internal/engine.version'))
           .writeAsString('a' * 40);
       (m['platform'] as Map)['sha256'] = await hashFile(platform);
-      await writeObject(
-        p.join(input, 'baseline.manifest.json'),
-        await createManifest(input, m),
-      );
-      await verifyBaseline(input, sdkRoot: sdk);
+      await verifyPlatform(m, sdk);
       await File(platform).writeAsString('wrong');
-      await expectLater(
-        verifyBaseline(input, sdkRoot: sdk),
-        throwsA(isA<Failure>()),
-      );
+      await expectLater(verifyPlatform(m, sdk), throwsA(isA<Failure>()));
     },
   );
   test(
@@ -267,7 +245,7 @@ void main() {
   test(
     'file store conditional create is immutable under concurrent callers',
     () async {
-      final name = 'baseline-${'d' * 64}.tar.gz';
+      final name = 'compile-${'d' * 64}.tar.gz';
       final values = await Future.wait(
         List.generate(3, (_) => store.put(name, p.join(input, 'app.dill'))),
       );
@@ -282,7 +260,7 @@ void main() {
     test('wrong selected SDK does not quarantine an intact cache', () async {
       final saved = await repository.save(
         input,
-        buildMetadata(),
+        metadata(),
         flavor: 'prod',
         versionCode: '42',
       );
@@ -305,21 +283,21 @@ void main() {
       );
       final secondCache = '$firstCache-second';
       final descriptor = p.join(temp.path, 'metadata.json');
-      await writeObject(descriptor, buildMetadata());
+      await writeObject(descriptor, metadata());
       Future<ProcessResult> cli(List<String> args) => Process.run(dartVm, [
         p.join(package, 'bin/flutter_patcher.dart'),
         'baseline',
         ...args,
       ], workingDirectory: package);
-      final legacyDescriptor = p.join(temp.path, 'legacy-metadata.json');
-      await writeObject(legacyDescriptor, metadata());
-      final legacy = await cli([
+      final oldDescriptor = p.join(temp.path, 'old-metadata.json');
+      await writeObject(oldDescriptor, {...metadata(), 'schema': 1});
+      final old = await cli([
         '--action',
         'save',
         '--baseline',
         input,
         '--metadata',
-        legacyDescriptor,
+        oldDescriptor,
         '--baseline-store',
         Uri.directory(storePath).toString(),
         '--version-code',
@@ -327,9 +305,9 @@ void main() {
         '--cache-dir',
         firstCache,
       ]);
-      expect(legacy.exitCode, isNot(0));
+      expect(old.exitCode, isNot(0));
       expect(
-        (jsonDecode(legacy.stderr as String) as Map)['code'],
+        (jsonDecode(old.stderr as String) as Map)['code'],
         'BASELINE_SCHEMA_UNSUPPORTED',
       );
       final saved = await cli([
@@ -437,7 +415,7 @@ void main() {
       () async {
         final saved = await repository.save(
           input,
-          buildMetadata(),
+          metadata(),
           flavor: 'prod',
           versionCode: '42',
         );
@@ -462,7 +440,7 @@ void main() {
         expect((await other.verifyRelease('prod', '42'))['fingerprint'], id);
         final again = await repository.save(
           input,
-          buildMetadata(),
+          metadata(),
           flavor: 'prod',
           versionCode: '42',
         );
@@ -474,7 +452,7 @@ void main() {
       () async {
         final saved = await repository.save(
           input,
-          buildMetadata(),
+          metadata(),
           flavor: 'prod',
           versionCode: '42',
         );
@@ -488,12 +466,7 @@ void main() {
           overrides: {'apk_sha256': 'e' * 64},
         );
         await expectLater(
-          repository.save(
-            input,
-            buildMetadata(),
-            flavor: 'prod',
-            versionCode: '42',
-          ),
+          repository.save(input, metadata(), flavor: 'prod', versionCode: '42'),
           throwsA(
             isA<Failure>()
                 .having((e) => e.code, 'code', 'BASELINE_RELEASE_CONFLICT')
@@ -512,7 +485,7 @@ void main() {
         );
         final next = await repository.save(
           input,
-          buildMetadata(),
+          metadata(),
           flavor: 'prod',
           versionCode: '43',
         );
@@ -526,12 +499,7 @@ void main() {
       () async {
         store.failPut = true;
         await expectLater(
-          repository.save(
-            input,
-            buildMetadata(),
-            flavor: 'prod',
-            versionCode: '42',
-          ),
+          repository.save(input, metadata(), flavor: 'prod', versionCode: '42'),
           throwsA(isA<Failure>()),
         );
         expect(
@@ -539,7 +507,8 @@ void main() {
               .exists(),
           false,
         );
-        final id = (await verifyBaseline(input))['fingerprint'] as String;
+        final id =
+            (await createManifest(input, metadata()))['fingerprint'] as String;
         expect(
           await Directory(p.join(repository.cache, 'compile', id)).exists(),
           false,
@@ -549,7 +518,7 @@ void main() {
     test('damaged cache is quarantined and restored from archive', () async {
       final saved = await repository.save(
         input,
-        buildMetadata(),
+        metadata(),
         flavor: 'prod',
         versionCode: '42',
       );
@@ -569,7 +538,7 @@ void main() {
       () async {
         await repository.save(
           input,
-          buildMetadata(),
+          metadata(),
           flavor: 'prod',
           versionCode: '42',
         );
@@ -597,7 +566,7 @@ void main() {
     test('unsafe tar name and links rejected before extraction', () async {
       final codec = BaselineArchive();
       final packed = p.join(temp.path, 'valid.tar.gz');
-      await codec.pack(input, packed);
+      await codec.pack(await compileObject(), packed);
       for (final type in ['path', 'link', 'duplicate']) {
         final bytes = await File('$packed.tar').readAsBytes();
         if (type == 'path') {
@@ -626,7 +595,7 @@ void main() {
         await File(raw).writeAsBytes(bytes);
         await codec.codec(raw, bad);
         await expectLater(
-          codec.unpack(bad, p.join(temp.path, 'out-$type')),
+          codec.unpack(bad, p.join(temp.path, 'out-$type'), kind: 'compile'),
           throwsA(isA<Failure>()),
         );
       }
@@ -634,10 +603,10 @@ void main() {
     });
     test('truncation and decompression size limits reject archives', () async {
       final packed = p.join(temp.path, 'valid.tar.gz');
-      await BaselineArchive().pack(input, packed);
+      await BaselineArchive().pack(await compileObject(), packed);
       await expectLater(
         BaselineArchive(maxBytes: 100)
-            .unpack(packed, p.join(temp.path, 'limited')),
+            .unpack(packed, p.join(temp.path, 'limited'), kind: 'compile'),
         throwsA(isA<Failure>()),
       );
       final bytes = await File(packed).readAsBytes();
@@ -645,7 +614,11 @@ void main() {
       await File(truncated)
           .writeAsBytes(bytes.take(bytes.length ~/ 2).toList());
       await expectLater(
-        BaselineArchive().unpack(truncated, p.join(temp.path, 'broken')),
+        BaselineArchive().unpack(
+          truncated,
+          p.join(temp.path, 'broken'),
+          kind: 'compile',
+        ),
         throwsA(isA<Failure>()),
       );
     });

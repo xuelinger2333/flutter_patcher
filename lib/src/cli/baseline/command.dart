@@ -22,7 +22,7 @@ ArgParser baselineOptions() => ArgParser()
   )
   ..addOption(
     'baseline',
-    help: 'save: completed build output (never modified); verify: extracted legacy, compile or release object.',
+    help: 'save: completed build output (never modified); verify: extracted compile or release object.',
   )
   ..addOption(
     'metadata',
@@ -83,13 +83,7 @@ Future<int> baselineCommand(ArgResults args) async {
         );
       case 'fetch':
         final fingerprint = required('fingerprint');
-        String root;
-        try {
-          root = await repository.fetchCompile(fingerprint, sdkRoot: sdk);
-        } on Failure catch (e) {
-          if (e.code != 'BASELINE_NOT_FOUND') rethrow;
-          root = await repository.fetch(fingerprint, sdkRoot: sdk);
-        }
+        final root = await repository.fetchCompile(fingerprint, sdkRoot: sdk);
         result = {
           'status': 'baseline_verified',
           'cache': root,

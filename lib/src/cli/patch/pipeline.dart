@@ -40,8 +40,7 @@ class PatchRequest {
   final String platform;
   String get abi => platform == 'ios' ? 'ios-arm64' : 'arm64-v8a';
 
-  /// Optional; when given it must match the resolved release, and it selects
-  /// a legacy baseline that has no release binding.
+  /// Optional; when given it must match the resolved release.
   final String? fingerprint;
   final int moduleId, minBuild;
 
@@ -463,7 +462,7 @@ class PatchPipeline {
           'engine_commit': sdk.engine,
           'build_id': resolved.buildId,
           // Signed: publication accepts the patch for this release only.
-          if (resolved.target != null) 'target': resolved.target,
+          'target': resolved.target,
         },
       );
       await workspace.verifyOriginals();

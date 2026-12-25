@@ -49,7 +49,7 @@ void main() {
       await f.nativeChange('42');
       final saved = await b.save(
         f.input,
-        base.buildMetadata(),
+        base.metadata(),
         flavor: 'prod',
         versionCode: '42',
       );
@@ -107,12 +107,7 @@ void main() {
           DenyingStore(f.store),
         );
         await expectLater(
-          denying.save(
-            f.input,
-            base.buildMetadata(),
-            flavor: 'prod',
-            versionCode: '42',
-          ),
+          denying.resolve('prod', '42'),
           throwsA(
             isA<Failure>()
                 .having((e) => e.code, 'code', 'BASELINE_STORE_UNREACHABLE')
@@ -127,37 +122,16 @@ void main() {
       },
     );
 
-    test(
-      'an unreadable legacy sidecar does not block a valid release',
-      () async {
-        final saved = await f.save('42');
-        await writeObject(
-          p.join(f.storePath, 'release-prod-42-arm64-v8a.json'),
-          {'schema': 1, 'fingerprint': 'a' * 64},
-        );
-        final resolved = await BaselineRepository(
-          p.join(f.temp.path, 'fresh'),
-          f.store,
-        ).resolve('prod', '42');
-        expect(resolved.format, 'release');
-        expect(resolved.releaseSha, saved['release']['manifest_sha256']);
-        expect(resolved.report['warnings'], hasLength(1));
-      },
-    );
-
-    test(
-      '--fingerprint with a schema 5 slot resolves to that release',
-      () async {
-        final fp = (await f.save('42'))['fingerprint'] as String;
-        final resolved = await f.repository.resolve(
-          'prod',
-          '42',
-          expectedFingerprint: fp,
-        );
-        expect(resolved.format, 'release');
-        expect(resolved.target, isNotNull);
-      },
-    );
+    test('--fingerprint resolves to the release built from it', () async {
+      final fp = (await f.save('42'))['fingerprint'] as String;
+      final resolved = await f.repository.resolve(
+        'prod',
+        '42',
+        expectedFingerprint: fp,
+      );
+      expect(resolved.fingerprint, fp);
+      expect(resolved.target['version_code'], '42');
+    });
 
     test('volatile evidence never fails a build', () async {
       await f.save('42');
@@ -180,7 +154,6 @@ void main() {
       for (final (object, kind) in [
         (release, 'compile'), // carries libapp.so
         (compile, 'release'), // carries app.dill
-        (compile, 'legacy'),
       ]) {
         await expectLater(
           archive.unpack(object, p.join(f.temp.path, 'as-$kind'), kind: kind),

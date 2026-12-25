@@ -9,7 +9,6 @@ import 'package:flutter_patcher/src/cli/build/pipeline.dart';
 import 'package:flutter_patcher/src/cli/build/workspace.dart';
 import 'package:flutter_patcher/src/cli/build/bootstrap.dart';
 import 'package:flutter_patcher/src/cli/baseline/manifest.dart';
-import 'package:flutter_patcher/src/cli/baseline/archive.dart';
 import 'package:flutter_patcher/src/cli/sdk/environment.dart';
 
 import 'baseline_test.dart' as base;
@@ -350,16 +349,12 @@ BUILD FAILED in 1m 27s
     }
   });
   test(
-    'schema 2 archive preserves compiler evidence and rejects receipt drift',
+    'a manifest keeps compiler evidence and rejects receipt drift',
     () async {
       final root = (await Directory.systemTemp.createTemp('build-baseline-'))
           .path;
       await base.fixture(root);
-      final meta = {
-        ...base.metadata(),
-        'schema': 2,
-        'runtime_bootstrap': false,
-      };
+      final meta = {...base.metadata(), 'runtime_bootstrap': false};
       await writeObject(p.join(root, 'compiler_interface.json'), {
         'callable': <Object>[],
       });
@@ -371,24 +366,17 @@ BUILD FAILED in 1m 27s
           p.join(root, 'dynamic_interface.yaml'),
         ),
         'libapp_sha256': await hashFile(p.join(root, 'libapp.so')),
-        'fingerprint': (await readObject(
-          p.join(root, 'baseline.manifest.json'),
-        ))['fingerprint'],
+        'fingerprint': fingerprint(
+          await hashFile(p.join(root, 'app.dill')),
+          meta['engine_commit'] as String,
+          await hashFile(p.join(root, 'dynamic_interface.yaml')),
+          meta['flutter_version'] as String,
+        ),
       };
       await writeObject(p.join(root, 'build_receipt.json'), receipt);
       final manifest = await createManifest(root, meta);
-      await writeObject(p.join(root, 'baseline.manifest.json'), manifest);
       expect((manifest['files'] as Map).length, 9);
-      final archive = BaselineArchive();
-      await archive.pack(root, p.join(root, 'packed.tar.gz'));
-      await archive.unpack(
-        p.join(root, 'packed.tar.gz'),
-        p.join(root, 'restored'),
-      );
-      expect(
-        (await verifyBaseline(p.join(root, 'restored')))['runtime_bootstrap'],
-        false,
-      );
+      expect(manifest['runtime_bootstrap'], false);
       await writeObject(p.join(root, 'build_receipt.json'), {
         ...receipt,
         'fingerprint': 'e' * 64,

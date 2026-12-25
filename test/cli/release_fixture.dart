@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:flutter_patcher/src/cli/core.dart';
-import 'package:flutter_patcher/src/cli/baseline/archive.dart';
 import 'package:flutter_patcher/src/cli/baseline/manifest.dart';
 import 'package:flutter_patcher/src/cli/baseline/repository.dart';
 import 'package:flutter_patcher/src/cli/baseline/store.dart';
@@ -39,7 +38,7 @@ class ReleaseFixture {
     Map<String, dynamic>? metadata,
   }) => repository.save(
     input,
-    metadata ?? base.buildMetadata(),
+    metadata ?? base.metadata(),
     flavor: flavor,
     versionCode: vc,
   );
@@ -49,29 +48,6 @@ class ReleaseFixture {
       if (!p.basename(f.path).startsWith('.'))
         p.basename(f.path): await hashFile(f.path),
   };
-
-  /// Archives [input] the way a CLI before schema 5 did.
-  Future<String> writeLegacy(
-    Map<String, dynamic> metadata, {
-    String flavor = 'prod',
-    String vc = '42',
-  }) async {
-    final dir = await temp.createTemp('legacy-');
-    for (final name in payloadFiles(metadata)) {
-      await File(p.join(input, name)).copy(p.join(dir.path, name));
-    }
-    final manifest = await createManifest(dir.path, metadata);
-    await writeObject(p.join(dir.path, 'baseline.manifest.json'), manifest);
-    final fp = manifest['fingerprint'] as String;
-    final packed = p.join((await temp.createTemp('pack-')).path, 'b.tar.gz');
-    await BaselineArchive().pack(dir.path, packed);
-    await File(packed).copy(p.join(storePath, 'baseline-$fp.tar.gz'));
-    await writeObject(
-      p.join(storePath, sidecarName(flavor, vc, 'arm64-v8a')),
-      sidecar(manifest),
-    );
-    return fp;
-  }
 
   /// Schema 3 build output whose policy binds [flavor]/[vc] unless [change]d.
   Future<Map<String, dynamic>> policyBuild({
@@ -108,7 +84,7 @@ class ReleaseFixture {
       },
     );
     return {
-      ...base.buildMetadata(),
+      ...base.metadata(),
       'schema': 3,
       'host_policy_sha256': policy.digest,
     };

@@ -15,12 +15,6 @@ import 'split.dart';
 class BaselineArchive {
   final int maxBytes;
   BaselineArchive({this.maxBytes = 1024 * 1024 * 1024});
-  static final names = [
-    ...baselineFiles,
-    ...buildBaselineFiles,
-    'host_policy.json',
-    'baseline.manifest.json',
-  ]..sort();
 
   Future<void> codec(String input, String output, {bool decode = false}) async {
     await rejectLinks(output);
@@ -97,16 +91,13 @@ class BaselineArchive {
     await codec(raw, output);
   }
 
-  /// [kind] is `legacy`, `compile` or `release`.
+  /// [kind] is `compile` or `release`.
   Future<void> unpack(
     String archive,
     String output, {
-    String kind = 'legacy',
+    required String kind,
   }) async {
-    final allowed = archiveEntries[kind] ?? names,
-        required =
-            requiredEntries[kind] ??
-            [...baselineFiles, 'baseline.manifest.json'];
+    final allowed = archiveEntries[kind]!, required = requiredEntries[kind]!;
     await rejectLinks(output);
     valid(
       !await FileSystemEntity.isDirectory(output) &&

@@ -71,8 +71,8 @@ final requiredEntries = <String, List<String>>{
   'release': [...releasePayload, 'release.manifest.json'],
 };
 
-/// `<flavor>-<versionCode>-<abi>`: the release slot shared by v5 objects,
-/// legacy sidecars and the release cache directory.
+/// `<flavor>-<versionCode>-<abi>`: the release slot shared by stored objects
+/// and the release cache directory.
 String releaseSlot(String flavor, String versionCode, String abi) {
   require(
     RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(flavor) &&
@@ -123,22 +123,17 @@ Map<String, dynamic> compileReference(Map<String, dynamic> compile) => {
   'runtime_bootstrap': compile['runtime_bootstrap'],
 };
 
-/// Projects a verified schema 2–3 baseline manifest and its build receipt onto
-/// the two schema 5 objects. Used both to archive a build and to compare a
-/// legacy release with a new build of the same slot.
+/// Projects a build output's manifest ([createManifest]) and receipt onto the
+/// two schema 5 objects.
 SplitBaseline splitBaseline(
-  Map<String, dynamic> legacy,
+  Map<String, dynamic> manifest,
   Map<String, dynamic> receipt, {
   required String flavor,
   required String versionCode,
   required String abi,
 }) {
-  valid(
-    [2, 3].contains(legacy['schema']),
-    'Only baselines with a build receipt (schema 2–3) can be split.',
-  );
   releaseSlot(flavor, versionCode, abi);
-  final files = legacy['files'] as Map;
+  final files = manifest['files'] as Map;
   final compileReceipt = <String, dynamic>{
     for (final e in receipt.entries)
       if (!releaseReceiptKeys.contains(e.key) &&
@@ -148,13 +143,13 @@ SplitBaseline splitBaseline(
   final compile = <String, dynamic>{
     'schema': 5,
     'kind': 'compile',
-    'fingerprint': legacy['fingerprint'],
-    'flutter_version': legacy['flutter_version'],
-    'engine_commit': legacy['engine_commit'],
-    'platform': legacy['platform'],
-    'runtime_bootstrap': legacy['runtime_bootstrap'],
-    if (legacy.containsKey('host_policy_sha256'))
-      'host_policy_sha256': legacy['host_policy_sha256'],
+    'fingerprint': manifest['fingerprint'],
+    'flutter_version': manifest['flutter_version'],
+    'engine_commit': manifest['engine_commit'],
+    'platform': manifest['platform'],
+    'runtime_bootstrap': manifest['runtime_bootstrap'],
+    if (manifest.containsKey('host_policy_sha256'))
+      'host_policy_sha256': manifest['host_policy_sha256'],
   };
   compile['files'] = {
     for (final name in compilePayload(compile))
@@ -172,7 +167,7 @@ SplitBaseline splitBaseline(
     'application_id': receipt['application_id'],
     'public_key': receipt['public_key'],
     'libapp_sha256': files['libapp.so']['sha256'],
-    'build_id': legacy['build_id'],
+    'build_id': manifest['build_id'],
     'resources': receipt['resources'],
     'package_inputs': receipt['package_inputs'],
     'artifacts': receipt['artifacts'],
@@ -188,7 +183,7 @@ SplitBaseline splitBaseline(
     'version_code': versionCode,
     'abi': abi,
     'application_id': receipt['application_id'],
-    'build_id': legacy['build_id'],
+    'build_id': manifest['build_id'],
     'compile': compileReference(compile),
     'files': {
       'libapp.so': files['libapp.so'],
@@ -276,11 +271,6 @@ Future<Map<String, dynamic>> _verifyCompile(String root) async {
   final m = await baselineObject(p.join(root, 'compile.manifest.json'));
   valid(m['schema'] == 5 && m['kind'] == 'compile', 'Not a compile object.');
   validateSdkIdentity(m);
-  require(
-    !m.containsKey('framework_partition_sha256'),
-    'BASELINE_SCHEMA_UNSUPPORTED',
-    'Framework reuse compile objects are no longer supported; rebuild the host.',
-  );
   final policyHash = m['host_policy_sha256'] as String?;
   valid(
     m['runtime_bootstrap'] is bool &&
@@ -311,7 +301,6 @@ Future<Map<String, dynamic>> _verifyCompile(String root) async {
         receipt['runtime_bootstrap'] == m['runtime_bootstrap'] &&
         receipt['app_only'] == true &&
         receipt['host_policy_sha256'] == policyHash &&
-        !receipt.containsKey('framework_partition_sha256') &&
         !receipt.keys.any(
           (k) =>
               releaseReceiptKeys.contains(k) || volatileReceiptKeys.contains(k),
@@ -454,8 +443,7 @@ Future<Map<String, dynamic>> verifyReleaseObject(
   return computed;
 }
 
-/// Verifies an extracted baseline directory of any kind; `kind` is null for a
-/// legacy (schema 1–4) baseline.
+/// Verifies an extracted compile or release object, which its `kind` names.
 Future<Map<String, dynamic>> verifyBaselineDir(
   String root, {
   String? expected,
@@ -463,32 +451,27 @@ Future<Map<String, dynamic>> verifyBaselineDir(
 }) async {
   await rejectLinks(root);
   final kinds = [
-    for (final kind in ['baseline', 'compile', 'release'])
+    for (final kind in ['compile', 'release'])
       if (await File(p.join(root, '$kind.manifest.json')).exists()) kind,
   ];
   valid(kinds.length == 1, 'Expected exactly one baseline manifest.');
-  switch (kinds.single) {
-    case 'compile':
-      return verifyCompile(root, expected: expected, sdkRoot: sdkRoot);
-    case 'release':
-      final m = await verifyReleaseObject(root);
-      require(
-        expected == null || releaseFingerprint(m) == expected,
-        'BASELINE_FINGERPRINT_MISMATCH',
-        'Requested fingerprint differs from baseline.',
-      );
-      return m;
-    default:
-      return verifyBaseline(root, expected: expected, sdkRoot: sdkRoot);
+  if (kinds.single == 'compile') {
+    return verifyCompile(root, expected: expected, sdkRoot: sdkRoot);
   }
+  final m = await verifyReleaseObject(root);
+  require(
+    expected == null || releaseFingerprint(m) == expected,
+    'BASELINE_FINGERPRINT_MISMATCH',
+    'Requested fingerprint differs from baseline.',
+  );
+  return m;
 }
 
 /// Payload names of a verified directory, manifest included.
 Future<List<String>> verifiedEntries(String root) async {
   final m = await verifyBaselineDir(root);
-  return switch (m['kind']) {
-    'compile' => [...compilePayload(m), 'compile.manifest.json'],
-    'release' => [...releaseObjectPayload(m), 'release.manifest.json'],
-    _ => [...payloadFiles(m), 'baseline.manifest.json'],
-  }..sort();
+  return [
+    ...m['kind'] == 'compile' ? compilePayload(m) : releaseObjectPayload(m),
+    '${m['kind']}.manifest.json',
+  ]..sort();
 }

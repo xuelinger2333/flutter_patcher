@@ -4,7 +4,6 @@ import 'package:flutter_patcher/src/cli/baseline/resolve.dart';
 import 'package:flutter_patcher/src/cli/patch/pipeline.dart';
 
 ResolvedRelease release(Map<String, dynamic> receipt) => ResolvedRelease(
-  format: 'release',
   flavor: 'default',
   versionCode: '1',
   abi: 'arm64-v8a',
@@ -12,6 +11,7 @@ ResolvedRelease release(Map<String, dynamic> receipt) => ResolvedRelease(
   compileRoot: '',
   releaseRoot: '',
   compile: const {},
+  release: const {},
   receipt: receipt,
 );
 

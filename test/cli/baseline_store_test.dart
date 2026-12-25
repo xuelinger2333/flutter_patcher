@@ -7,7 +7,7 @@ import 'package:flutter_patcher/src/cli/baseline/repository.dart';
 import 'package:flutter_patcher/src/cli/baseline/split.dart';
 import 'package:flutter_patcher/src/cli/baseline/store.dart';
 
-import 'baseline_test.dart' show buildFixture, buildMetadata, writeReceipt;
+import 'baseline_test.dart' show buildFixture, metadata, writeReceipt;
 
 void main() {
   late Directory temp;
@@ -62,7 +62,7 @@ void main() {
   test('authenticated GET/HEAD/conditional PUT and missing object', () async {
     final source = File(p.join(temp.path, 'source'));
     await source.writeAsString('original');
-    final name = 'baseline-${'a' * 64}.tar.gz';
+    final name = 'compile-${'a' * 64}.tar.gz';
     await store.probe();
     expect(await store.put(name, source.path), true);
     await source.writeAsString('different');
@@ -72,7 +72,7 @@ void main() {
     expect(await File(dest).readAsString(), 'original');
     expect(
       await store.get(
-        'baseline-${'b' * 64}.tar.gz',
+        'compile-${'b' * 64}.tar.gz',
         p.join(temp.path, 'missing'),
       ),
       false,
@@ -97,12 +97,12 @@ void main() {
       await expectLater(store.probe(), throwsA(isA<Failure>()));
     },
   );
-  test('upload error propagates without sidecar', () async {
+  test('upload error propagates and stores nothing', () async {
     final source = p.join(temp.path, 'source');
     await File(source).writeAsString('bytes');
     rejectPut = true;
     await expectLater(
-      store.put('baseline-${'c' * 64}.tar.gz', source),
+      store.put('compile-${'c' * 64}.tar.gz', source),
       throwsA(isA<Failure>()),
     );
     expect(objects, isEmpty);
@@ -113,7 +113,7 @@ void main() {
     final first = BaselineRepository(p.join(temp.path, 'one'), store);
     final saved = await first.save(
       input,
-      buildMetadata(),
+      metadata(),
       flavor: 'default',
       versionCode: '1',
     );
@@ -134,7 +134,7 @@ void main() {
     );
     final again = await first.save(
       input,
-      buildMetadata(),
+      metadata(),
       flavor: 'default',
       versionCode: '1',
     );
@@ -169,23 +169,18 @@ void main() {
       final first = BaselineRepository(p.join(temp.path, 's3-one'), s3);
       final saved = await first.save(
         input,
-        buildMetadata(),
+        metadata(),
         flavor: 'default',
         versionCode: '1',
       );
-      await first.save(
-        input,
-        buildMetadata(),
-        flavor: 'default',
-        versionCode: '1',
-      );
+      await first.save(input, metadata(), flavor: 'default', versionCode: '1');
       final second = BaselineRepository(p.join(temp.path, 's3-two'), s3);
       await verifyCompile(
         await second.fetchCompile(saved['fingerprint'] as String),
       );
       expect(
         await s3.get(
-          'baseline-${'e' * 64}.tar.gz',
+          'compile-${'e' * 64}.tar.gz',
           p.join(temp.path, 'missing'),
         ),
         false,
@@ -197,7 +192,7 @@ void main() {
         overrides: {'apk_sha256': 'e' * 64},
       );
       await expectLater(
-        first.save(input, buildMetadata(), flavor: 'default', versionCode: '1'),
+        first.save(input, metadata(), flavor: 'default', versionCode: '1'),
         throwsA(
           isA<Failure>().having(
             (e) => e.code,
@@ -214,7 +209,7 @@ void main() {
       expect(
         (await first.save(
           input,
-          buildMetadata(),
+          metadata(),
           flavor: 'default',
           versionCode: '2',
         ))['release_status'],

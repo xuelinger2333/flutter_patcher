@@ -36,6 +36,15 @@
 - Now: the command fails with `USAGE_ERROR`, and `doctor` no longer has the
   `yaml_cache` check. `build` still makes each host's interface.
 
+### Baselines from before 1.0 are no longer read
+
+**Removed** · CLI · flutter_patcher 1.1.5
+
+- Before: `build` and `patch` also looked in the baseline store for the record
+  format of the 1.0 development versions. No released version ever wrote it.
+- Now: they read the current format only, with one request less to the store.
+  `BASELINE_RELEASE_AMBIGUOUS` is gone.
+
 ## 1.1.4
 
 1.1.4 builds bytecode hosts of apps with many dependencies, which are also smaller, and iOS hosts whose bundle id has a hyphen.

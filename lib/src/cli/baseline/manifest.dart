@@ -15,11 +15,11 @@ const baselineFiles = <String>[
   'source_hashes.json',
   'allocate_finalized.json',
   'libapp.so',
+  'compiler_interface.json',
+  'build_receipt.json',
 ];
-const buildBaselineFiles = ['compiler_interface.json', 'build_receipt.json'];
 List<String> payloadFiles(Map<String, dynamic> m) => [
   ...baselineFiles,
-  if ([2, 3].contains(m['schema'])) ...buildBaselineFiles,
   if (m['schema'] == 3) 'host_policy.json',
 ];
 final baselineHash = RegExp(r'^[0-9a-f]{64}$');
@@ -91,21 +91,18 @@ String fingerprint(
         _version.hasMatch(flutter),
     'Invalid fingerprint fields.',
   );
-  final legacy = sha256
+  var base = sha256
       .convert(
         utf8.encode(
           'flutter-patcher-baseline-v1\n$appHash\n$engine\n$interfaceHash\n$flutter\n',
         ),
       )
       .toString();
-  var base = legacy;
   if (hostPolicyHash != null) {
     valid(baselineHash.hasMatch(hostPolicyHash), 'Invalid host policy digest.');
     base = sha256
         .convert(
-          utf8.encode(
-            'flutter-patcher-baseline-v2\n$legacy\n$hostPolicyHash\n',
-          ),
+          utf8.encode('flutter-patcher-baseline-v2\n$base\n$hostPolicyHash\n'),
         )
         .toString();
   }
@@ -159,19 +156,14 @@ void validateSdkIdentity(Map<String, dynamic> m) {
   );
 }
 
+/// Metadata of a completed build output: schema 3, or 2 without a host policy.
 void validateMetadata(Map<String, dynamic> m) {
-  require(
-    m['schema'] != 4 && !m.containsKey('framework_partition_sha256'),
-    'BASELINE_SCHEMA_UNSUPPORTED',
-    'Framework reuse baselines (schema 4) are no longer supported; rebuild the host.',
-  );
   valid(
     m['schema'] == 3 || !m.containsKey('host_policy_sha256'),
     'Host policy requires baseline schema 3.',
   );
   valid(
-    m['schema'] is int &&
-        [1, 2, 3].contains(m['schema']) &&
+    [2, 3].contains(m['schema']) &&
         _version.hasMatch('${m['flutter_version']}') &&
         _commit.hasMatch('${m['engine_commit']}') &&
         RegExp(
@@ -179,9 +171,7 @@ void validateMetadata(Map<String, dynamic> m) {
         ).hasMatch('${m['build_id']}'),
     'Invalid baseline schema/version/engine/build_id.',
   );
-  if ([2, 3].contains(m['schema'])) {
-    valid(m['runtime_bootstrap'] is bool, 'Missing bootstrap status.');
-  }
+  valid(m['runtime_bootstrap'] is bool, 'Missing bootstrap status.');
   if (m['schema'] == 3) {
     valid(
       baselineHash.hasMatch('${m['host_policy_sha256']}') &&
@@ -265,6 +255,7 @@ Future<void> validatePackages(String root) async {
   );
 }
 
+/// Checks the build output in [root] and describes it for [splitBaseline].
 Future<Map<String, dynamic>> createManifest(
   String root,
   Map<String, dynamic> metadata,
@@ -272,6 +263,7 @@ Future<Map<String, dynamic>> createManifest(
   validateMetadata(metadata);
   final files = await hashPayload(root, payloadFiles(metadata));
   await validateCompileFiles(root);
+  final receipt = await baselineObject(p.join(root, 'build_receipt.json'));
   if (metadata['schema'] == 3) {
     final policy = HostPolicy.parse(
       await File(p.join(root, 'host_policy.json')).readAsString(),
@@ -280,7 +272,6 @@ Future<Map<String, dynamic>> createManifest(
       policy.digest == metadata['host_policy_sha256'],
       'Host policy identity differs.',
     );
-    final receipt = await baselineObject(p.join(root, 'build_receipt.json'));
     valid(
       receipt['host_policy_sha256'] == policy.digest &&
           receipt['application_id'] == policy.fields['application_id'] &&
@@ -289,33 +280,29 @@ Future<Map<String, dynamic>> createManifest(
       'Host policy receipt differs.',
     );
   }
-  if ([2, 3].contains(metadata['schema'])) {
-    final receipt = await baselineObject(p.join(root, 'build_receipt.json'));
-    valid(
-      receipt['runtime_bootstrap'] == metadata['runtime_bootstrap'] &&
-          receipt['fingerprint'] ==
-              fingerprint(
-                files['app.dill']['sha256'] as String,
-                metadata['engine_commit'] as String,
-                files['dynamic_interface.yaml']['sha256'] as String,
-                metadata['flutter_version'] as String,
-                hostPolicyHash: metadata['host_policy_sha256'] as String?,
-              ) &&
-          receipt['app_only'] == true &&
-          receipt['interface_sha256'] ==
-              files['dynamic_interface.yaml']['sha256'] &&
-          receipt['libapp_sha256'] == files['libapp.so']['sha256'] &&
-          baselineHash.hasMatch('${receipt['apk_sha256']}'),
-      'Build receipt binding differs.',
-    );
-  }
+  valid(
+    receipt['runtime_bootstrap'] == metadata['runtime_bootstrap'] &&
+        receipt['fingerprint'] ==
+            fingerprint(
+              files['app.dill']['sha256'] as String,
+              metadata['engine_commit'] as String,
+              files['dynamic_interface.yaml']['sha256'] as String,
+              metadata['flutter_version'] as String,
+              hostPolicyHash: metadata['host_policy_sha256'] as String?,
+            ) &&
+        receipt['app_only'] == true &&
+        receipt['interface_sha256'] ==
+            files['dynamic_interface.yaml']['sha256'] &&
+        receipt['libapp_sha256'] == files['libapp.so']['sha256'] &&
+        baselineHash.hasMatch('${receipt['apk_sha256']}'),
+    'Build receipt binding differs.',
+  );
   await validatePackages(root);
   return {
     'schema': metadata['schema'],
     if (metadata['schema'] == 3)
       'host_policy_sha256': metadata['host_policy_sha256'],
-    if ([2, 3].contains(metadata['schema']))
-      'runtime_bootstrap': metadata['runtime_bootstrap'],
+    'runtime_bootstrap': metadata['runtime_bootstrap'],
     'flutter_version': metadata['flutter_version'],
     'engine_commit': metadata['engine_commit'],
     'build_id': metadata['build_id'],
@@ -329,27 +316,6 @@ Future<Map<String, dynamic>> createManifest(
       hostPolicyHash: metadata['host_policy_sha256'] as String?,
     ),
   };
-}
-
-Future<Map<String, dynamic>> verifyBaseline(
-  String root, {
-  String? expected,
-  String? sdkRoot,
-}) async {
-  await rejectLinks(root);
-  final manifest = await baselineObject(p.join(root, 'baseline.manifest.json'));
-  final computed = await createManifest(root, manifest);
-  valid(
-    canonical(manifest) == canonical(computed),
-    'Baseline manifest/files do not agree.',
-  );
-  require(
-    expected == null || computed['fingerprint'] == expected,
-    'BASELINE_FINGERPRINT_MISMATCH',
-    'Requested fingerprint differs from baseline.',
-  );
-  if (sdkRoot != null) await verifyPlatform(computed, sdkRoot);
-  return computed;
 }
 
 Future<void> verifyPlatform(

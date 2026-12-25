@@ -49,7 +49,7 @@
 ### `BASELINE_NOT_FOUND`
 
 ```json
-{"command":"patch","status":"failed","code":"BASELINE_NOT_FOUND","message":"No archived release-…; check --flavor/--version-code, or pass --fingerprint for a legacy baseline."}
+{"command":"patch","status":"failed","code":"BASELINE_NOT_FOUND","message":"No archived release-…; check --flavor/--version-code."}
 ```
 
 **怎么确认**：`message` 中给出了 `patch` 查找的版本，由 flavor、构建号和 ABI 组成。
@@ -334,7 +334,6 @@ WARNING: BASELINE_STORE_LOCAL: this host's baseline is kept only in …; every p
 | `BASELINE_INVALID` | 基线已损坏 | 用副本恢复该对象；没有副本时发布新的商店版本 |
 | `BASELINE_FINGERPRINT_MISMATCH` | 基线不属于所请求的版本 | 检查 `--version-code`、`--flavor` 和 Flutter 版本 |
 | `BASELINE_ARTIFACTS_MISSING`<br>`BASELINE_SCHEMA_UNSUPPORTED`<br>`BASELINE_NOT_RELEASE` | 基线由更早的、不兼容的 flutter_patcher 写出 | 构建并发布新的宿主 |
-| `BASELINE_RELEASE_AMBIGUOUS` | 同一版本的旧格式记录与当前格式记录不一致 | 删除 `message` 指出的那一个 |
 | `BASELINE_OPERATION_FAILED` | 意外错误 | 阅读 `message` |
 
 ### `patch`：补丁无法携带的改动

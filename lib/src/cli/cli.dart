@@ -66,7 +66,7 @@ ArgParser environmentOptions() => ArgParser()
   )
   ..addOption(
     'baseline',
-    help: 'Optional extracted baseline (legacy, compile or release object) for full integrity checks.',
+    help: 'Optional extracted baseline (compile or release object) for full integrity checks.',
   )
   ..addOption(
     'version-code',
@@ -109,10 +109,7 @@ ArgParser parser() {
     ..addOption('project')
     ..addOption('target', defaultsTo: 'lib/main.dart')
     ..addOption('out')
-    ..addOption(
-      'fingerprint',
-      help: 'Optional; must match the release. Required only for a legacy baseline without a release binding.',
-    )
+    ..addOption('fingerprint', help: 'Optional; must match the release.')
     ..addMultiOption(
       'assets',
       help: 'Asset keys to override; omitted selects changed assets.',
@@ -614,7 +611,7 @@ Future<int> doctor(ArgResults args) async {
             'Release baseline differs from selected engine build.',
           );
         },
-        'Release baseline (schema 5 release object or legacy sidecar) is bound to a verified baseline and selected engine build',
+        'Release baseline is bound to a verified baseline and selected engine build',
       );
     }
     final apk = args['apk'] as String?;

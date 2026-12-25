@@ -7,26 +7,9 @@ import '../build/host_policy.dart';
 import '../run_work.dart';
 import 'archive.dart';
 import 'manifest.dart';
-import 'resolve.dart';
 import 'split.dart';
 import 'store.dart';
 export 'resolve.dart' show ResolvedRelease, ReleaseResolution;
-
-String sidecarName(String flavor, String versionCode, String abi) =>
-    'release-${releaseSlot(flavor, versionCode, abi)}.json';
-
-/// Legacy release binding; read-only since schema 5.
-Map<String, dynamic> sidecar(Map<String, dynamic> m) => {
-  'schema': 1,
-  'fingerprint': m['fingerprint'],
-  'flutter_version': m['flutter_version'],
-  'engine_commit': m['engine_commit'],
-  'build_id': m['build_id'],
-  'libapp_sha256': (m['files'] as Map)['libapp.so']['sha256'],
-  if ([2, 3].contains(m['schema'])) 'baseline_schema': m['schema'],
-  if ([2, 3].contains(m['schema'])) 'runtime_bootstrap': m['runtime_bootstrap'],
-  if (m['schema'] == 3) 'host_policy_sha256': m['host_policy_sha256'],
-};
 
 /// Lists release fields that differ, receipt fields included.
 List<String> releaseDifferences(
@@ -45,10 +28,10 @@ typedef Verify = Future<Map<String, dynamic>> Function(
   String? sdkRoot,
 });
 
-/// Cache layout under [cache]: legacy baselines at `<fp>/`, schema 5 objects
-/// at `compile/<fp>/` and `release/<flavor>-<versionCode>-<abi>/`. The cache
-/// is shared by every project and store, so a release entry is trusted only
-/// offline; with a store it must equal the stored object.
+/// Cache layout under [cache]: schema 5 objects at `compile/<fp>/` and
+/// `release/<flavor>-<versionCode>-<abi>/`. The cache is shared by every
+/// project and store, so a release entry is trusted only offline; with a
+/// store it must equal the stored object.
 class BaselineRepository {
   final String cache;
   final BaselineStore? store;
@@ -91,14 +74,14 @@ class BaselineRepository {
     }
   }
 
-  /// [key] is a legacy fingerprint, `compile-<fp>` or `release-<slot>`.
+  /// [key] is `compile-<fp>` or `release-<slot>`.
   /// Keys differing only in case share one in-process queue, as their lock
   /// files do on case-insensitive file systems.
   Future<T> locked<T>(String key, Future<T> Function() action) =>
       serialized(p.join(cache, key.toLowerCase()), () async {
         valid(
           RegExp(
-            r'^((compile-)?[0-9a-f]{64}|release-[A-Za-z0-9_-]+-[0-9]+-(arm64-v8a|ios-arm64))$',
+            r'^(compile-[0-9a-f]{64}|release-[A-Za-z0-9_-]+-[0-9]+-(arm64-v8a|ios-arm64))$',
           ).hasMatch(key),
           'Invalid requested fingerprint.',
         );
@@ -174,18 +157,6 @@ class BaselineRepository {
       return target;
     });
   });
-
-  /// Legacy (schema 1–4) baseline by fingerprint.
-  Future<String> fetch(String fingerprint, {String? sdkRoot}) async =>
-      (await obtain(
-        fingerprint,
-        p.join(cache, fingerprint),
-        'baseline-$fingerprint.tar.gz',
-        'legacy',
-        (r, {sdkRoot}) =>
-            verifyBaseline(r, expected: fingerprint, sdkRoot: sdkRoot),
-        sdkRoot: sdkRoot,
-      ))!;
 
   /// With [manifestSha] (a release's reference) the cached entry must be that
   /// exact compile object.
@@ -316,35 +287,6 @@ class BaselineRepository {
       'version_code': versionCode,
       'abi': abi,
     };
-    // A slot archived before schema 5 accepts only the same build again.
-    final legacy = await legacySlot(flavor, versionCode, abi);
-    if (legacy != null) {
-      final old = legacy.projection;
-      require(
-        old != null && old.releaseSha == split.releaseSha,
-        'BASELINE_RELEASE_CONFLICT',
-        'release-$slot is already archived (legacy format) with different content'
-            '${old == null ? '' : ': ${releaseDifferences(old.release, old.releaseReceipt, split.release, split.releaseReceipt).join(', ')}'}'
-            '; bump versionCode.',
-      );
-      return {
-        ...summary,
-        'release_status': 'existing_legacy',
-        'compile': {
-          'object': 'baseline-${legacy.fingerprint}.tar.gz',
-          'status': 'existing_legacy',
-          'manifest_sha256': split.compileSha,
-          'cache': legacy.compileRoot,
-        },
-        'release': {
-          'object': sidecarName(flavor, versionCode, abi),
-          'status': 'existing_legacy',
-          'manifest_sha256': split.releaseSha,
-          'cache': legacy.releaseRoot,
-        },
-        'attestation': {'object': null, 'status': 'skipped'},
-      };
-    }
     final compile = await locked(
       'compile-$fp',
       () => _store(

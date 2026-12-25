@@ -49,7 +49,7 @@ A command failed or warned, or a patch does not show up on a device. Search this
 ### `BASELINE_NOT_FOUND`
 
 ```json
-{"command":"patch","status":"failed","code":"BASELINE_NOT_FOUND","message":"No archived release-…; check --flavor/--version-code, or pass --fingerprint for a legacy baseline."}
+{"command":"patch","status":"failed","code":"BASELINE_NOT_FOUND","message":"No archived release-…; check --flavor/--version-code."}
 ```
 
 **How to tell**: `message` names the release `patch` looked for, by flavor, build number and ABI.
@@ -334,7 +334,6 @@ To see how the device judges a file, pass its first 146 bytes to `FlutterPatcher
 | `BASELINE_INVALID` | The baseline is damaged | Restore the object from a copy; without one, ship a new store release |
 | `BASELINE_FINGERPRINT_MISMATCH` | The baseline is not the requested release's | Check `--version-code`, `--flavor` and the Flutter version |
 | `BASELINE_ARTIFACTS_MISSING`<br>`BASELINE_SCHEMA_UNSUPPORTED`<br>`BASELINE_NOT_RELEASE` | The baseline was written by an older, incompatible flutter_patcher | Build and ship a new host |
-| `BASELINE_RELEASE_AMBIGUOUS` | An old-format record and a current one for the same release disagree | Delete the one `message` names |
 | `BASELINE_OPERATION_FAILED` | An unexpected error | Read `message` |
 
 ### `patch`: changes a patch cannot carry
