@@ -207,9 +207,26 @@ void main() {
     await expectLater(
       patch.collectFonts([
         {'fontFamily': 'Absent', 'codePoint': 65},
-      ]),
+      ], hostIcons: const []),
       throwsA(isA<Failure>()),
     );
+  });
+  test('an icon font the host uses without having is not required', () async {
+    final dir = await Directory.systemTemp.createTemp('resources-no-font-');
+    addTearDown(() => dir.delete(recursive: true));
+    final patch = PatchResources(
+      dir.path,
+      dir.path,
+      Commands(dir.path),
+      dir.path,
+    );
+    const icon = {
+      'fontFamily': 'CupertinoIcons',
+      'fontPackage': 'cupertino_icons',
+      'codePoint': 0xf3cf,
+    };
+    await patch.collectFonts([icon], hostIcons: [icon]);
+    expect(patch.fonts, isEmpty);
   });
   test('an SO bundle ships every changed font file whole', () async {
     final dir = await Directory.systemTemp.createTemp('resources-so-fonts-');

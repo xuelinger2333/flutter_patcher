@@ -26,6 +26,27 @@
   written complete, as before.
 - The hosts already released need no rebuild.
 
+### Patches of apps without `cupertino_icons`
+
+**Fixed** · CLI · flutter_patcher 1.1.5
+
+- Before: when a bytecode patch had to carry packages and the app did not
+  depend on `cupertino_icons`, `patch` could fail with `FONT_SUBSET_FAILED`:
+  the Cupertino widgets name that font, though the host does not have it
+  either.
+- Now: `patch` does not require a font that the host names and lacks too. A
+  missing font that only the patch uses is still an error.
+
+### Faster `patch` for large interfaces
+
+**Changed** · tools · flutter_patcher 1.1.5
+
+- Before: a check of `patch` went through the whole host interface for every
+  inherited member. A patch carrying 35 packages compiled in 129 seconds.
+- Now: it looks the member up. The same patch compiles in 29 seconds, into
+  the same bytecode.
+- The hosts already released need no rebuild.
+
 ### The maintainer command `interface` is gone
 
 **Removed** · CLI · flutter_patcher 1.1.5

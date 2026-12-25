@@ -465,8 +465,10 @@ class PatchResources {
         });
       }
     }
+    // A family the host uses and the bundle lacks comes from carried package
+    // code (cupertino_ui names CupertinoIcons); the host shows it no better.
     require(
-      found.containsAll(groups.keys),
+      found.union(hostGroups.keys.toSet()).containsAll(groups.keys),
       'FONT_SUBSET_FAILED',
       'Referenced font is absent from Flutter bundle',
     );
