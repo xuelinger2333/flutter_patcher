@@ -20,12 +20,15 @@ const releaseBase =
 const releaseIndex =
     'https://raw.githubusercontent.com/xuelinger2333/flutter_patcher_artifacts/main/index.json';
 
-ArgParser environmentOptions() => ArgParser()
+/// The options build, patch and doctor share. An option [own] does not name
+/// is taken as before, for scripts that pass it, but not listed in the help.
+ArgParser environmentOptions(Set<String> own) => ArgParser()
   ..addFlag('help', abbr: 'h', negatable: false)
   ..addFlag(
     'json',
     negatable: false,
-    help: 'Print a structured diagnostic report.',
+    hide: !own.contains('json'),
+    help: 'Print JSON, also to a terminal.',
   )
   ..addFlag(
     'offline',
@@ -43,33 +46,40 @@ ArgParser environmentOptions() => ArgParser()
   ..addOption(
     'artifacts-url',
     defaultsTo: releaseBase,
+    hide: true,
     help: 'Maintainer/test override for the release download base.',
   )
   ..addOption(
     'index-url',
     defaultsTo: releaseIndex,
+    hide: true,
     help: 'Maintainer/test override for the artifact release index.',
   )
-  ..addOption('public-key', help: 'Optional signing public key file to check.')
+  ..addOption(
+    'public-key',
+    hide: !own.contains('public-key'),
+    help: 'Signing public key file to check.',
+  )
   ..addOption(
     'baseline-store',
-    help: 'Optional file://, s3:// or HTTPS baseline store to probe.',
+    help:
+        'Where baselines are kept: file://, s3:// or HTTPS; defaults to '
+        'baseline_store in flutter_patcher.yaml.',
   )
   ..addOption(
     'baseline',
-    help: 'Optional extracted baseline (compile or release object) for full integrity checks.',
+    hide: !own.contains('baseline'),
+    help: 'Extracted baseline (compile or release object) to check in full.',
   )
   ..addOption(
     'version-code',
-    help: 'Optional versionCode for a release baseline binding check.',
+    help: 'Build number; defaults to the one in pubspec.yaml.',
   )
-  ..addOption(
-    'flavor',
-    help: 'Release flavor; patch uses "default" when omitted, doctor needs it for the release check.',
-  )
+  ..addOption('flavor', help: 'Flavor; defaults to "default".')
   ..addOption(
     'apk',
-    help: 'Optional existing APK or app bundle (.aab) whose engine should be checked.',
+    hide: !own.contains('apk'),
+    help: 'APK or app bundle (.aab) whose engine to check.',
   );
 
 /// The define options of `flutter build`, which build and patch take too.
@@ -89,7 +99,7 @@ void _defineOptions(ArgParser parser, String help) => parser
   );
 
 ArgParser parser() {
-  final patch = environmentOptions()
+  final patch = environmentOptions(const {'json'})
     ..addFlag(
       'withdraw',
       negatable: false,
@@ -97,10 +107,21 @@ ArgParser parser() {
           'Write a withdrawal of the host instead of a patch: devices that '
           'apply it drop their patch and run the installed version.',
     )
-    ..addOption('project')
-    ..addOption('target', defaultsTo: 'lib/main.dart')
-    ..addOption('out')
-    ..addOption('fingerprint', help: 'Optional; must match the release.')
+    ..addOption(
+      'project',
+      help: 'Application directory; default the current one.',
+    )
+    ..addOption(
+      'target',
+      defaultsTo: 'lib/main.dart',
+      help: 'Entry file; must be the one the host was built with.',
+    )
+    ..addOption('out', help: 'New directory for the patch and its report.')
+    ..addOption(
+      'fingerprint',
+      hide: true,
+      help: 'Optional; must match the release.',
+    )
     ..addMultiOption(
       'assets',
       help: 'Asset keys to override; omitted selects changed assets.',
@@ -117,7 +138,7 @@ ArgParser parser() {
     'A define this patch changes or adds; every other define is the '
     'host\'s.',
   );
-  final build = environmentOptions()
+  final build = environmentOptions(const {})
     ..addOption(
       'host-policy',
       help:
@@ -138,7 +159,11 @@ ArgParser parser() {
       'project',
       help: 'Application source directory; builds use an isolated copy.',
     )
-    ..addOption('target', defaultsTo: 'lib/main.dart')
+    ..addOption(
+      'target',
+      defaultsTo: 'lib/main.dart',
+      help: 'Entry file of the app.',
+    )
     ..addOption('out', help: 'New APK, AAB or IPA and report output directory.')
     ..addOption(
       'export-method',
@@ -158,11 +183,12 @@ ArgParser parser() {
         'server); the host is larger. Its patches follow it.',
   );
   forwardedOptions(build);
-  final doctor = environmentOptions()
-    ..addOption(
-      'project',
-      help: 'Optional application directory whose patch key is checked.',
-    );
+  final doctor =
+      environmentOptions(const {'json', 'public-key', 'baseline', 'apk'})
+        ..addOption(
+          'project',
+          help: 'Optional application directory whose patch key is checked.',
+        );
   return ArgParser()
     ..addFlag('help', abbr: 'h', negatable: false)
     ..addFlag('version', negatable: false)
@@ -175,6 +201,45 @@ ArgParser parser() {
     ..addCommand('init', initOptions())
     ..addCommand('keys', keysOptions());
 }
+
+/// How each command is used and what it is for, as the help shows them.
+const commands = {
+  'init': ('init', 'Prepare a project once: its configuration and patch key.'),
+  'build': (
+    'build android|appbundle|ios [options]',
+    'Build the app to release; phones with it can take patches.',
+  ),
+  'patch': (
+    'patch android|ios [options]',
+    'Make a patch for a released app from the current code.',
+  ),
+  'serve': ('serve', 'Offer the newest patches to a connected phone to try.'),
+  'publish': (
+    'publish [options]',
+    'Write a patch to the configured store, or withdraw one.',
+  ),
+  'keys': (
+    'keys export|import|status [options]',
+    'Move the signing key to another computer or CI.',
+  ),
+  'doctor': (
+    'doctor [options]',
+    'Check that this computer can build and patch.',
+  ),
+  'baseline': (
+    'baseline [options]',
+    'Advanced: save, fetch or verify the records patches are made from.',
+  ),
+};
+
+final commandList = [
+  'Usage: flutter_patcher <command> [options]',
+  '',
+  for (final MapEntry(key: name, value: (_, purpose)) in commands.entries)
+    'flutter_patcher ${name.padRight(10)}$purpose',
+  '',
+  'flutter_patcher <command> --help lists the options of a command.',
+].join('\n');
 
 /// [arguments] parsed by [parser]. A `--` is no argument: build takes
 /// every option it passes on to `flutter build` itself. An option build does
@@ -211,13 +276,15 @@ Future<int> runCli(List<String> arguments) async {
       return 0;
     }
     if (parsed['help'] == true || parsed.command == null) {
-      stdout.writeln(
-        'flutter_patcher init [--project <dir>]\nflutter_patcher keys export|import|status [options]\nflutter_patcher doctor [options]\nflutter_patcher baseline [options]\nflutter_patcher build android|appbundle|ios [options]\nflutter_patcher patch android|ios [--withdraw] [options]\nflutter_patcher publish [--patch <dir>] [--withdraw] [--seq <n>] [--yes] [options]\nflutter_patcher serve [--port <port>] [--project <dir>]\n\n${args.commands['doctor']!.usage}',
-      );
+      stdout.writeln(commandList);
       return 0;
     }
     if (parsed.command!['help'] == true) {
-      stdout.writeln(args.commands[parsed.command!.name]!.usage);
+      final (usage, purpose) = commands[parsed.command!.name]!;
+      stdout.writeln(
+        '$purpose\n\nUsage: flutter_patcher $usage\n\n'
+        '${args.commands[parsed.command!.name]!.usage}',
+      );
       return 0;
     }
     if (parsed.command!.name == 'build') {

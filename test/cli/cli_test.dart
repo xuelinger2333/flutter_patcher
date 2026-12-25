@@ -16,6 +16,14 @@ void main() {
     final help = await cli(['--help']);
     expect(help.exitCode, 0);
     expect(help.stdout, contains('flutter_patcher doctor'));
+    // Options that do nothing for a command are taken but not offered.
+    final build = await cli(['build', '--help']);
+    expect(build.stdout, contains('--strategy'));
+    expect(build.stdout, isNot(contains('--apk')));
+    expect(
+      (await cli(['build', '--apk', 'x', '--json', '--help'])).exitCode,
+      0,
+    );
     final version = await cli(['--version']);
     expect(version.exitCode, 0);
     expect(version.stdout, startsWith('flutter_patcher '));
