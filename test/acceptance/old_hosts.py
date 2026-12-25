@@ -136,9 +136,8 @@ def use_new_api(project):
 
 class Case:
     """[change] edits the upgraded project; [bytecode] and [so] say what the
-    patch then is: (tier, changed), a change that may be missing ending in ?,
-    "*" allowing
-    any other, or a set of failure codes. None: not run."""
+    patch then is: (tier, changed), a change that may be missing ending in ?
+    and * allowing any other, or a set of failure codes. None: not run."""
 
     def __init__(self, change, bytecode, so, held_back=True, new_api=False,
                  new_flutter=False):
@@ -309,7 +308,8 @@ class Matrix:
             same = [k for k, v in OLD_CLI_PACKAGES.items() if versions.get(k) == v]
             if same:
                 raise RuntimeError(f'{", ".join(same)} did not change; the case tests nothing')
-        result = self.cli(sdk, project, ['patch', 'android'], log, not case.new_flutter)
+        result = self.cli(sdk, project, ['patch', 'android', *self.args.patch_option], log,
+                          not case.new_flutter)
         if result.returncode == 0:
             report = last_json(result.stdout)
             actual = report.get('tier'), report.get('changed')
@@ -346,6 +346,9 @@ def main():
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--sdk', type=Path, action='append', metavar='FLUTTER',
                         help='a stock Flutter SDK; default the one on PATH')
+    parser.add_argument('--patch-option', action='append', default=[], metavar='OPTION',
+                        help='passed on to patch, such as --index-url=URL of an index '
+                             'that is not published yet')
     parser.add_argument('--strategy', action='append', choices=['bytecode', 'so'])
     parser.add_argument('--case', action='append', choices=list(CASES))
     args = parser.parse_args()
