@@ -150,6 +150,7 @@ void main() {
       for (final extra in [
         ['--target', 'lib/other.dart'],
         ['--assets', 'assets/a.png'],
+        ['--source-positions'],
       ]) {
         final result = await Process.run(dartVm, [
           p.absolute('bin/flutter_patcher.dart'),

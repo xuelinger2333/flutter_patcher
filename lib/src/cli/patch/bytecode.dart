@@ -249,6 +249,7 @@ class BytecodeProducer implements CodeProducer {
       if (usage.contains('environment_defines'))
         'environment_defines': run.inputs.compileDefines,
       'emit': emit,
+      'source_positions': req.sourcePositions,
       // Tools call this module identity 'seq'; it is not patch_seq.
       'seq': req.moduleId,
       'fingerprint': run.resolved.fingerprint,

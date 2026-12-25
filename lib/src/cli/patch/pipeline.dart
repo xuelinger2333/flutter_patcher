@@ -46,6 +46,9 @@ class PatchRequest {
   final int moduleId, minBuild;
 
   final bool offline;
+
+  /// Whether a bytecode module carries the line tables stack traces need.
+  final bool sourcePositions;
   final List<String> assets;
   PatchRequest({
     required this.project,
@@ -59,6 +62,7 @@ class PatchRequest {
     this.defines = const {},
     this.platform = 'android',
     this.offline = false,
+    this.sourcePositions = false,
   });
   Future<void> validate() async {
     require(

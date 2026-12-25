@@ -1,5 +1,31 @@
 > Chinese version: [CHANGELOG-zh.md](CHANGELOG-zh.md)
 
+## Unreleased
+
+### Line numbers in the stack traces of patched code
+
+**Added** · CLI, tools · flutter_patcher 1.1.5
+
+- Before: in a stack trace, code from a bytecode patch showed its file and
+  function but no line number.
+- Now: `patch --source-positions` adds the line tables. It is off by
+  default because the patch is larger: on a module of 5,840 functions the
+  bytecode grew by 32%. The source text is not included.
+- The hosts already released need no rebuild.
+
+### Smaller bytecode patches
+
+**Changed** · tools · flutter_patcher 1.1.5
+
+- Before: a bytecode patch carried every library it imports complete, also
+  the parts it never uses.
+- Now: `patch` leaves out what the patch cannot reach. Compiling a page of
+  Material widgets into the patch, for example, went from 6.4 MB of
+  bytecode to 1.2 MB. What can be patched does not change: the checks still
+  see the complete code, and if leaving something out fails, the patch is
+  written complete, as before.
+- The hosts already released need no rebuild.
+
 ## 1.1.4
 
 1.1.4 builds bytecode hosts of apps with many dependencies, which are also smaller, and iOS hosts whose bundle id has a hyphen.

@@ -186,7 +186,8 @@ These keep the host's values and cannot be changed by `patch`, so it has no opti
 |---|---|---|
 | `--version-code <n>` | The release to patch | The number after `+` in `version` in `pubspec.yaml` |
 | `--flavor <name>` | The release's flavor | `default` |
-| `--withdraw` | Writes a withdrawal file. It cannot be combined with `--target`, `--assets` or defines (`USAGE_ERROR`) | Off |
+| `--withdraw` | Writes a withdrawal file. It cannot be combined with `--target`, `--assets`, `--source-positions` or defines (`USAGE_ERROR`) | Off |
+| `--source-positions` | Stack traces of the patched code show line numbers; the patch is larger. Bytecode hosts only: an SO patch always has them | Off: file and function names only |
 | `--dart-define <KEY=VALUE>`, `-D` | A define this patch changes or adds; repeatable | The host's defines |
 | `--dart-define-from-file <file>` | The same, from a JSON or `.env` file | The host's defines |
 | `--assets <key>` | Overrides only these asset keys; repeatable | Every changed asset |

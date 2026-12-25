@@ -42,11 +42,12 @@ Future<int> patchCommand(ArgResults args) async {
       !withdraw ||
           !(args.wasParsed('target') ||
               args.wasParsed('assets') ||
+              args.wasParsed('source-positions') ||
               args.wasParsed('dart-define') ||
               args.wasParsed('dart-define-from-file')),
       'USAGE_ERROR',
-      'patch --withdraw compiles nothing; drop --target, --assets and '
-          'the defines.',
+      'patch --withdraw compiles nothing; drop --target, --assets, '
+          '--source-positions and the defines.',
     );
     final defines = await readDefines(
       args.multiOption('dart-define-from-file'),
@@ -137,6 +138,7 @@ Future<int> patchCommand(ArgResults args) async {
       assets: (args['assets'] as List).cast<String>(),
       platform: platform,
       offline: offline,
+      sourcePositions: args['source-positions'] == true,
     );
     await request.validate();
     // A patch uses the releases its host was built with, never newer ones,

@@ -187,7 +187,8 @@ dart run flutter_patcher patch android --dart-define=API_URL=https://api2.exampl
 |---|---|---|
 | `--version-code <n>` | 要打补丁的版本 | `pubspec.yaml` 中 `version` 的 `+` 之后的数字 |
 | `--flavor <name>` | 该版本的 flavor | `default` |
-| `--withdraw` | 写出撤回文件。不能与 `--target`、`--assets` 或编译期变量同时使用（`USAGE_ERROR`） | 关闭 |
+| `--withdraw` | 写出撤回文件。不能与 `--target`、`--assets`、`--source-positions` 或编译期变量同时使用（`USAGE_ERROR`） | 关闭 |
+| `--source-positions` | 补丁代码的错误堆栈显示行号，补丁会变大。只对字节码宿主有作用：SO 补丁始终有行号 | 关闭：只有文件名和函数名 |
 | `--dart-define <KEY=VALUE>`、`-D` | 本补丁修改或新增的编译期变量；可重复 | 宿主构建时的变量 |
 | `--dart-define-from-file <file>` | 同上，从 JSON 或 `.env` 文件读取 | 宿主构建时的变量 |
 | `--assets <key>` | 只覆盖这些资源 key；可重复 | 所有改动过的资源 |

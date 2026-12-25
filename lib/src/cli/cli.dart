@@ -117,6 +117,13 @@ ArgParser parser() {
     ..addMultiOption(
       'assets',
       help: 'Asset keys to override; omitted selects changed assets.',
+    )
+    ..addFlag(
+      'source-positions',
+      negatable: false,
+      help:
+          'Stack traces of patched code show line numbers; the patch is '
+          'larger. Bytecode hosts only: an SO patch always has them.',
     );
   _defineOptions(
     patch,
