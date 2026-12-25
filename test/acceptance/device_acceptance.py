@@ -108,7 +108,7 @@ def create_app(args, repo, out, ca):
         configure_android_app(app, ca)
     write(app / 'pubspec.yaml', json.dumps(dict(
         name='device_fixture', version='1.0.0+1', environment={'sdk': '>=3.8.0 <4.0.0'},
-        dependencies={'flutter': {'sdk': 'flutter'}, 'flutter_patcher': {'path': repo.as_posix()}},
+        dependencies={'flutter': {'sdk': 'flutter'}, 'flutter_patcher': {'path': (args.host_package or repo).as_posix()}},
         flutter={'assets': ['assets/msg.txt'], 'uses-material-design': args.no_tree_shake_icons})))
     write(app / 'assets/msg.txt', 'asset-original')
     source = (repo / 'test/acceptance/app/device_fixture.dart').read_text(encoding='utf-8')
@@ -184,11 +184,22 @@ def prepare(args, repo, out):
     # A development export installs on the team's registered devices; build ipa
     # lets automatic signing create or renew the profile.
     target = 'appbundle' if args.package == 'appbundle' else args.platform
-    patcher('build', 'build', target, *common, '--project', app, '--channel', 'device',
+    building = ['build', target, *common, '--project', app, '--channel', 'device',
             '--strategy', args.strategy, '--version-code', '1',
             *(['--no-tree-shake-icons'] if args.no_tree_shake_icons else []),
             *(['--export-method', 'development'] if ios else []), '--out', out / 'release',
-            '--dart-define=FIXTURE_ENV=release &1')
+            '--dart-define=FIXTURE_ENV=release &1']
+    if args.host_package:
+        # Its command line builds the host; then the project upgrades to this checkout.
+        host = args.host_package
+        call([flutter_launcher(args.flutter_sdk), 'pub', 'get'], host, out / 'host-pub.log')
+        print('STAGE build', flush=True)
+        call([dart, host / 'bin/flutter_patcher.dart', *building], host, out / 'build.log')
+        spec = (app / 'pubspec.yaml').read_text()
+        write(app / 'pubspec.yaml', replace_once(spec, host.as_posix(), repo.as_posix()))
+        call([flutter_launcher(args.flutter_sdk), 'pub', 'get'], app, out / 'upgrade.log')
+    else:
+        patcher('build', *building)
     built = json.loads((out / 'release/build.json').read_text())
     # The project moves on to its next version; patches keep the host's build name.
     pubspec = (app / 'pubspec.yaml').read_text()
@@ -539,6 +550,9 @@ def main():
     parser.add_argument('--flutter-sdk', type=Path, required=True)
     parser.add_argument('--serial', help='adb serial; on iOS optional, a devicectl identifier or UDID')
     parser.add_argument('--java-home', default=os.environ.get('JAVA_HOME'))
+    parser.add_argument('--host-package', type=lambda path: Path(path).resolve(),
+                        help='A copy of a released flutter_patcher: it builds the host, '
+                             'this checkout the patches')
     parser.add_argument('--index-url', help='An artifact index other than the published one')
     parser.add_argument('--artifacts-url', help='With --index-url: where its releases are')
     parser.add_argument('--out', type=Path)
@@ -557,6 +571,8 @@ def main():
             parser.error('the following arguments are required: --strategy')
         if not args.prepare_only and not args.serial:
             parser.error('--serial is required unless --prepare-only')
+        if args.host_package and args.remote:
+            parser.error('--host-package is not sent to --remote; use --prepare-only there')
         if args.package == 'appbundle' and not args.prepare_only and not args.bundletool:
             parser.error('--bundletool is required to install --package appbundle')
     else:

@@ -37,6 +37,10 @@ APK, origin and TLS files are fetched back; the key and the baseline store stay
 on the builder. `--prepare-only` stops before the device. After a device
 problem, rerun only the device steps with `--resume-built --out THAT_DIR`.
 
+To check that an app already released runs the patches this checkout makes, add
+`--host-package DIR`, a copy of the released flutter_patcher (from the pub cache,
+say): it builds the host, then the project upgrades to this checkout.
+
 ## The same on an iPhone
 
 `--platform ios` runs the same steps for a bytecode host on an iPhone attached
