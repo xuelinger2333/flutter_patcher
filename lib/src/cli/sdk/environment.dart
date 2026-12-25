@@ -41,6 +41,24 @@ Future<SdkIdentity> identify(
     'Selected Flutter SDK must already be initialized; doctor will not bootstrap it in place.',
   );
   await checkSdkReady(root, commands);
+  final sdk = await _describe(root, commands, host);
+  require(
+    (await File(
+          p.join(root, 'bin/internal/engine.version'),
+        ).readAsString()).trim() ==
+        sdk.engine,
+    'FLUTTER_VERSION_INVALID',
+    'Selected SDK engine.version differs from flutter --version.',
+  );
+  return sdk;
+}
+
+/// What the Flutter SDK at [root] says it is.
+Future<SdkIdentity> _describe(
+  String root,
+  Commands commands,
+  HostIdentity host,
+) async {
   final result = await commands.run(host.flutterLauncher(root), [
     '--suppress-analytics',
     '--version',
@@ -68,14 +86,6 @@ Future<SdkIdentity> identify(
         versionPattern.hasMatch(dart),
     'FLUTTER_VERSION_INVALID',
     'Invalid Flutter/Dart/engine version information.',
-  );
-  require(
-    (await File(
-          p.join(root, 'bin/internal/engine.version'),
-        ).readAsString()).trim() ==
-        engine,
-    'FLUTTER_VERSION_INVALID',
-    'Selected SDK engine.version differs from flutter --version.',
   );
   return SdkIdentity(root, v, engine, dart, framework, host: host);
 }
@@ -187,103 +197,8 @@ class EnvironmentBuilder {
         'SDK_NOT_READY',
         'The managed SDK is not cached for offline use.',
       );
-      if (await Directory(target).exists()) await quarantine(target);
-      await Directory(p.dirname(target)).create(recursive: true);
-      final staging = temporaryName(target);
-      // The framework checkout has paths beyond MAX_PATH under dev/; Windows
-      // git needs core.longpaths (fvm sets the same option on its clones).
-      final longPaths = sdk.host.isWindows
-          ? ['-c', 'core.longpaths=true']
-          : <String>[];
-      // app.dill embeds framework source text and offsets, so a CRLF checkout
-      // (Git for Windows ships core.autocrlf=true, and Flutter marks *.dart as
-      // text) gives a different fingerprint than the same SDK on Linux. Pin LF
-      // in the clone's own config, before checkout and for later git commands.
-      final lineEndings = sdk.host.isWindows
-          ? ['--config', 'core.autocrlf=false', '--config', 'core.eol=lf']
-          : <String>[];
-      // The selected SDK's own repository usually holds this exact commit
-      // and tag: cloning it needs no network and gives the same files as
-      // GitHub, which can be slow to reach. GitHub stays the fallback.
-      const github = 'https://github.com/flutter/flutter.git';
       final local = await _holds(sdk.root, sdk.framework, sdk.version);
-      try {
-        for (final source in [?local, github]) {
-          final cloned = await commands.runResult('git', [
-            ...longPaths,
-            'clone',
-            ...lineEndings,
-            '--depth',
-            '1',
-            '--branch',
-            sdk.version,
-            source,
-            staging,
-          ], code: 'SDK_PREPARE_FAILED');
-          if (cloned.exitCode == 0) break;
-          if (await Directory(staging).exists()) {
-            await Directory(staging).deleteRetry(recursive: true);
-          }
-          require(
-            source != github,
-            'SDK_PREPARE_FAILED',
-            'Cannot clone Flutter ${sdk.version}: ${cloned.stderr}',
-          );
-        }
-        await commands.run('git', [
-          '-C',
-          staging,
-          'remote',
-          'set-url',
-          'origin',
-          github,
-        ], code: 'SDK_PREPARE_FAILED');
-      } catch (_) {
-        // A failed or timed-out clone leaves nothing behind in the cache.
-        if (await Directory(staging).exists()) {
-          await Directory(staging).deleteRetry(recursive: true);
-        }
-        rethrow;
-      }
-      if (sdk.host.isWindows) {
-        await commands.run('git', [
-          '-C',
-          staging,
-          'config',
-          'core.longpaths',
-          'true',
-        ], code: 'SDK_PREPARE_FAILED');
-      }
-      final commit = (await commands.run('git', [
-        '-C',
-        staging,
-        'rev-parse',
-        'HEAD',
-      ])).trim();
-      require(
-        commit == sdk.framework,
-        'SDK_PREPARE_FAILED',
-        'Flutter version tag differs from the selected SDK revision.',
-      );
-      // Bootstrap the tool and Dart SDK; platform artifacts follow per target.
-      await commands.run(sdk.host.flutterLauncher(staging), [
-        '--suppress-analytics',
-        '--version',
-      ], code: 'SDK_PREPARE_FAILED');
-      require(
-        (await File(
-              p.join(staging, 'bin/internal/engine.version'),
-            ).readAsString()).trim() ==
-            sdk.engine,
-        'SDK_PREPARE_FAILED',
-        'Managed SDK engine revision differs.',
-      );
-      await writeObject(p.join(staging, '.flutter-patcher-sdk.json'), {
-        ...sdk.toJson(),
-        'checkout_eol': 'lf',
-        'precached': <String>[],
-      });
-      await Directory(staging).renameRetry(target);
+      await _install(sdk.version, sdk.engine, sdk.host, sdk: sdk, local: local);
     }
     final commit = (await commands.run('git', [
       '-C',
@@ -314,6 +229,158 @@ class EnvironmentBuilder {
       await _precache(sdk, target, 'universal');
     }
     return target;
+  }
+
+  /// The Flutter [version] with [engine] that built a host, as the managed
+  /// SDK: a stock clone but for the engine files laid over it, which compiling
+  /// Dart does not use. Downloaded when this computer has none, so a project
+  /// may move to a newer Flutter while its released apps still take patches.
+  Future<SdkIdentity> managedSdk(
+    String version,
+    String engine, {
+    HostIdentity? host,
+  }) async {
+    final on = host ?? HostIdentity.current();
+    final target = p.join(cache, 'flutter', version);
+    await rejectLinks(target);
+    final marker = p.join(target, '.flutter-patcher-sdk.json');
+    Future<SdkIdentity?> installed() async {
+      if (!await File(marker).exists()) return null;
+      final state = await readObject(marker);
+      return state['engine_commit'] == engine &&
+              (!on.isWindows || state['checkout_eol'] == 'lf')
+          ? SdkIdentity(
+              target,
+              version,
+              engine,
+              state['dart_version'] as String,
+              state['framework_commit'] as String,
+              host: on,
+            )
+          : null;
+    }
+
+    if (await installed() case final sdk?) return sdk;
+    require(
+      !offline,
+      'SDK_NOT_READY',
+      'The released app was built with Flutter $version, which is not on this '
+          'computer; run once online, or pass --flutter-sdk.',
+    );
+    stderr.writeln(
+      'The released app was built with Flutter $version; downloading it once '
+      'to $target. Your own Flutter stays as it is.',
+    );
+    await _install(version, engine, on);
+    return (await installed())!;
+  }
+
+  /// Clones Flutter [version] into the cache, from the repository [local] when
+  /// it is given, and checks it is [sdk], or at least has [engine].
+  Future<void> _install(
+    String version,
+    String engine,
+    HostIdentity host, {
+    SdkIdentity? sdk,
+    String? local,
+  }) async {
+    final target = p.join(cache, 'flutter', version);
+    if (await Directory(target).exists()) await quarantine(target);
+    await Directory(p.dirname(target)).create(recursive: true);
+    final staging = temporaryName(target);
+    // The framework checkout has paths beyond MAX_PATH under dev/; Windows
+    // git needs core.longpaths (fvm sets the same option on its clones).
+    final longPaths = host.isWindows
+        ? ['-c', 'core.longpaths=true']
+        : <String>[];
+    // app.dill embeds framework source text and offsets, so a CRLF checkout
+    // (Git for Windows ships core.autocrlf=true, and Flutter marks *.dart as
+    // text) gives a different fingerprint than the same SDK on Linux. Pin LF
+    // in the clone's own config, before checkout and for later git commands.
+    final lineEndings = host.isWindows
+        ? ['--config', 'core.autocrlf=false', '--config', 'core.eol=lf']
+        : <String>[];
+    // The selected SDK's own repository usually holds this exact commit
+    // and tag: cloning it needs no network and gives the same files as
+    // GitHub, which can be slow to reach. GitHub stays the fallback.
+    const github = 'https://github.com/flutter/flutter.git';
+    try {
+      for (final source in [?local, github]) {
+        final cloned = await commands.runResult('git', [
+          ...longPaths,
+          'clone',
+          ...lineEndings,
+          '--depth',
+          '1',
+          '--branch',
+          version,
+          source,
+          staging,
+        ], code: 'SDK_PREPARE_FAILED');
+        if (cloned.exitCode == 0) break;
+        if (await Directory(staging).exists()) {
+          await Directory(staging).deleteRetry(recursive: true);
+        }
+        require(
+          source != github,
+          'SDK_PREPARE_FAILED',
+          'Cannot clone Flutter $version: ${cloned.stderr}',
+        );
+      }
+      await commands.run('git', [
+        '-C',
+        staging,
+        'remote',
+        'set-url',
+        'origin',
+        github,
+      ], code: 'SDK_PREPARE_FAILED');
+    } catch (_) {
+      // A failed or timed-out clone leaves nothing behind in the cache.
+      if (await Directory(staging).exists()) {
+        await Directory(staging).deleteRetry(recursive: true);
+      }
+      rethrow;
+    }
+    if (host.isWindows) {
+      await commands.run('git', [
+        '-C',
+        staging,
+        'config',
+        'core.longpaths',
+        'true',
+      ], code: 'SDK_PREPARE_FAILED');
+    }
+    final commit = (await commands.run('git', [
+      '-C',
+      staging,
+      'rev-parse',
+      'HEAD',
+    ])).trim();
+    require(
+      sdk == null || commit == sdk.framework,
+      'SDK_PREPARE_FAILED',
+      'Flutter version tag differs from the selected SDK revision.',
+    );
+    // Bootstrap the tool and Dart SDK; platform artifacts follow per target.
+    await commands.run(host.flutterLauncher(staging), [
+      '--suppress-analytics',
+      '--version',
+    ], code: 'SDK_PREPARE_FAILED');
+    require(
+      (await File(
+            p.join(staging, 'bin/internal/engine.version'),
+          ).readAsString()).trim() ==
+          engine,
+      'SDK_PREPARE_FAILED',
+      'Managed SDK engine revision differs.',
+    );
+    await writeObject(p.join(staging, '.flutter-patcher-sdk.json'), {
+      ...(sdk ?? await _describe(staging, commands, host)).toJson(),
+      'checkout_eol': 'lf',
+      'precached': <String>[],
+    });
+    await Directory(staging).renameRetry(target);
   }
 
   /// Downloads stock platform artifacts once; the patched files are then

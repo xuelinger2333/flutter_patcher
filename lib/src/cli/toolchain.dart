@@ -33,6 +33,36 @@ Future<SdkIdentity> selectSdk(
   return sdk;
 }
 
+/// The Flutter a patch of a host compiles with: always the [version] with
+/// [engine] that built the host. The one `--flutter-sdk` names must be it;
+/// one on PATH is used when it is, and a managed copy otherwise.
+Future<SdkIdentity> selectHostSdk(
+  ArgResults args,
+  String cache,
+  Commands commands, {
+  required String version,
+  required String engine,
+}) async {
+  final chosen = args['flutter-sdk'] != null;
+  try {
+    final sdk = await selectSdk(args, cache, commands);
+    if (sdk.version == version && sdk.engine == engine) return sdk;
+    require(
+      !chosen,
+      'PATCH_BASELINE_INCOMPATIBLE',
+      'The released app was built with Flutter $version, not ${sdk.version}; '
+          'drop --flutter-sdk to use the right one.',
+    );
+  } on Failure {
+    if (chosen) rethrow;
+  }
+  return EnvironmentBuilder(
+    cache,
+    commands,
+    offline: args['offline'] == true,
+  ).managedSdk(version, engine);
+}
+
 ArtifactStore openArtifacts(
   ArgResults args,
   String cache,

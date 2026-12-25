@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -48,6 +49,11 @@ class PatchRequest {
 
   /// Whether a bytecode module carries the line tables stack traces need.
   final bool sourcePositions;
+
+  /// Whether the project uses another Flutter than its host was built with.
+  /// Each Flutter fixes the versions of some packages, so the lock file may
+  /// not fit; the build copy is then resolved again, as close to it as pub can.
+  final bool relock;
   final List<String> assets;
   PatchRequest({
     required this.project,
@@ -62,6 +68,7 @@ class PatchRequest {
     this.platform = 'android',
     this.offline = false,
     this.sourcePositions = false,
+    this.relock = false,
   });
   Future<void> validate() async {
     require(
@@ -111,6 +118,13 @@ Object? _nativeBuildInputs(Object? entry, String platform) => entry is! Map
         },
       };
 
+/// This plugin. A host keeps the copy it was built with, so which version the
+/// project has now does not matter to a patch: a bytecode patch links the
+/// host's copy and never carries one. An SO patch carries the project's Dart
+/// code over the host's native code; test/contract/channel.json keeps every
+/// version compatible with the hosts before it.
+const runtimePackage = 'flutter_patcher';
+
 /// Compares package inputs with the release's [previous] ones. Native
 /// changes become facts for the rules; each changed pure-Dart dependency is
 /// recorded as changed. True if any pure-Dart dependency changed.
@@ -132,6 +146,7 @@ bool compareInputs(
     ...previous.keys.cast<String>(),
   }) {
     if (name == app) continue;
+    if (name == runtimePackage && current.containsKey(name)) continue;
     final now = inputs(current, name), before = inputs(previous, name);
     if (canonical(now) == canonical(before)) continue;
     if (now?['native'] == true ||
@@ -343,13 +358,33 @@ class PatchPipeline {
         application: true,
       );
       trace('copied project');
-      await commands.run(sdk.host.flutterLauncher(managed), [
-        '--suppress-analytics',
-        'pub',
-        'get',
-        '--enforce-lockfile',
-        if (req.offline) '--offline',
-      ], cwd: current.project);
+      Future<void> pubGet({required bool locked}) =>
+          commands.run(sdk.host.flutterLauncher(managed), [
+            '--suppress-analytics',
+            'pub',
+            'get',
+            if (locked) '--enforce-lockfile',
+            if (req.offline) '--offline',
+          ], cwd: current.project);
+      final fitted = req.relock && resolved.strategy != 'so'
+          ? await _keepFlutterPackages(workspace.resolution, receipt)
+          : const <String>{};
+      current.facts.keptPackages = fitted;
+      try {
+        await pubGet(locked: fitted.isEmpty);
+      } on Failure {
+        if (!req.relock) rethrow;
+        try {
+          await pubGet(locked: false);
+        } on Failure catch (error) {
+          throw Failure(
+            'PATCH_BASELINE_INCOMPATIBLE',
+            'The released app was built with Flutter ${sdk.version}, and the '
+                'project no longer resolves with it; patch from code that '
+                'does, or release a new host. ${error.message}',
+          );
+        }
+      }
       current.config = p.join(
         workspace.resolution,
         '.dart_tool/package_config.json',
@@ -488,6 +523,7 @@ class PatchPipeline {
           'warnings': current.rules.warnings,
         'draft_sha256': draft.digest,
         'bytes': draft.payload.length,
+        if (facts.resourceBytes > 0) 'resource_bytes': facts.resourceBytes,
         if (!so) 'checks': current.reports,
         'device_verified': false,
         'release_baseline_verified': true,
@@ -516,6 +552,56 @@ class PatchPipeline {
       }
       rethrow;
     }
+  }
+
+  /// Another Flutter brings other versions of the packages it depends on, such
+  /// as `meta`. A bytecode host keeps its own, so the build copy at [root]
+  /// takes the ones the host recorded; returns the packages this changes.
+  Future<Set<String>> _keepFlutterPackages(
+    String root,
+    Map<String, dynamic> receipt,
+  ) async {
+    Future<Map> yaml(String path) async {
+      final file = File(path);
+      final value = await file.exists()
+          ? loadYaml(await file.readAsString())
+          : null;
+      return value is Map ? value : const {};
+    }
+
+    final flutter = await yaml(
+      p.join(managed, 'packages/flutter/pubspec.yaml'),
+    );
+    final lock = await yaml(p.join(root, 'pubspec.lock'));
+    final locked = lock['packages'] as Map? ?? const {};
+    final host = receipt['package_inputs'] as Map? ?? const {};
+    final path = p.join(root, 'pubspec_overrides.yaml');
+    final own = await yaml(path);
+    // A pubspec_overrides.yaml hides the overrides in pubspec.yaml.
+    final overrides =
+        (own['dependency_overrides'] ??
+                (await yaml(
+                  p.join(root, 'pubspec.yaml'),
+                ))['dependency_overrides'])
+            as Map? ??
+        const {};
+    final kept = {
+      for (final name in (flutter['dependencies'] as Map).keys.cast<String>())
+        if (locked[name] case {'source': 'hosted', 'version': final now})
+          if ((host[name] as Map?)?['version'] case final String was
+              when was != now && !overrides.containsKey(name))
+            name: was,
+    };
+    if (kept.isNotEmpty) {
+      await writeObject(path, {
+        ...jsonDecode(jsonEncode(own)) as Map<String, dynamic>,
+        'dependency_overrides': {
+          ...jsonDecode(jsonEncode(overrides)) as Map<String, dynamic>,
+          ...kept,
+        },
+      });
+    }
+    return kept.keys.toSet();
   }
 
   /// Facts of the boundary warnings: read only when the patch changes code

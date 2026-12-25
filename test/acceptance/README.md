@@ -70,6 +70,22 @@ python3 test/acceptance/device_acceptance.py --platform ios --signing signed --r
 `--serial` picks one of several iPhones (devicectl identifier or UDID). The
 device log (`device.log`) and the `iproxy` log go to the output directory.
 
+## Hosts of earlier releases
+
+```sh
+python3 test/acceptance/old_hosts.py 1.1.0 1.1.4 --work DIR --sdk FLUTTER_3_47 --sdk FLUTTER_3_50
+```
+
+Builds hosts with published flutter_patcher releases (default 1.1.0 to 1.1.4,
+bytecode and SO, each on the newest `--sdk` it supports), upgrades their
+projects to this checkout and patches them: only the upgrade, a text, an asset,
+code of a dependency the host never used, newer packages of the command line,
+a native change, a flutter_patcher function the host lacks, and a project
+moved to the newest `--sdk`. Prints a line
+per case and exits 1 when one is not as expected. Needs Linux, a JDK, the
+Android SDK and network access; about 4 GB per Flutter version in `DIR`, which
+keeps the hosts for the next run. `--strategy` and `--case` run a part.
+
 ## Other suites
 
 - `native_tests.py` builds the plugin's JVM tests in a disposable host (CI).

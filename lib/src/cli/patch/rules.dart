@@ -54,6 +54,14 @@ class PatchFacts {
   /// The tools report of the module just compiled, or of the final one.
   Map<String, dynamic>? report;
 
+  /// Packages of Flutter that the project has in another version, because it
+  /// uses another Flutter, and that stay the host's; and those of them the
+  /// application imports.
+  Set<String> keptPackages = const {}, keptImported = const {};
+
+  /// Line numbers were asked for, and the host's tools cannot write them.
+  bool sourcePositionsUnsupported = false;
+
   /// `lean` or `whole` (bytecode).
   String? tier;
 
@@ -178,6 +186,29 @@ final patchRules = <PatchRule>[
                       'dependency_overrides:\n  ${e.key}: ${e.value.version}'}',
     ],
     strategies: const {'bytecode'},
+  ),
+  PatchRule(
+    'PATCH_SOURCE_POSITIONS_UNSUPPORTED',
+    PatchStage.inputs,
+    (f) => [
+      if (f.sourcePositionsUnsupported)
+        'This host was built before patches could carry line numbers; the '
+            'patch is made without them. A new host release has them.',
+    ],
+    strategies: const {'bytecode'},
+    reject: false,
+  ),
+  PatchRule(
+    'PATCH_FLUTTER_PACKAGES_KEPT',
+    PatchStage.inputs,
+    (f) => [
+      if (f.keptImported.isNotEmpty)
+        'The released app keeps its own version of ${_list(f.keptImported)}, '
+            'which came with the Flutter it was built with; what changed in '
+            'later versions is not in the patch.',
+    ],
+    strategies: const {'bytecode'},
+    reject: false,
   ),
   // The interpreter cannot make FFI calls in an AOT runtime: a module with
   // one would abort the app, whichever tier carried it.

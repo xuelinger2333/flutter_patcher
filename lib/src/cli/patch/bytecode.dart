@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -7,10 +8,12 @@ import '../core.dart';
 import '../baseline/manifest.dart';
 import '../build/pins.dart';
 import '../build/virtual_paths.dart';
+import '../version.dart';
 import 'hooks.dart';
 import 'pipeline.dart';
 import 'rules.dart';
 import 'sources.dart';
+import 'summary.dart';
 
 typedef _Module = ({
   Map<String, Object?> remap,
@@ -61,6 +64,8 @@ class BytecodeProducer implements CodeProducer {
       'TOOLS_VERSION_UNSUPPORTED',
       'Tools with compile-patch support are required; update the tools release',
     );
+    run.facts.sourcePositionsUnsupported =
+        run.req.sourcePositions && !usage.contains('source_positions');
     compileReceipt = await baselineObject(
       p.join(_baseline, 'compile_receipt.json'),
     );
@@ -74,12 +79,57 @@ class BytecodeProducer implements CodeProducer {
       p.join(run.resolved.releaseRoot, 'package_config.json'),
     );
     final roots = await packageRoots(run.config);
-    own = {app, ...roots.keys.where((k) => !oldRoots.containsKey(k))};
     final hashes =
         (await readObject(p.join(_baseline, 'source_hashes.json')))['files']
             as Map;
+    final compiled = {
+      for (final key in hashes.keys)
+        Uri.parse(key as String).pathSegments.first,
+    };
+    final now = await computePackagePins(
+      run.config,
+      app,
+      leaves: const {runtimePackage},
+    );
+    // The application and what the patch imports that is new since the release.
+    own = {app};
+    final imported = <String>{}, scanned = <String>{};
+    // Adds what package [start] imports, and what the packages the host lacks
+    // import in turn: the patch would bring those along.
+    Future<void> scan(String start) async {
+      final queue = [start];
+      while (queue.isNotEmpty) {
+        final name = queue.removeLast();
+        if (!scanned.add(name)) continue;
+        for (final used in await importedPackages(roots, name)) {
+          imported.add(used);
+          if (!roots.containsKey(used)) continue;
+          if (!oldRoots.containsKey(used)) own.add(used);
+          if (own.contains(used) ||
+              (!compiled.contains(used) && now.free.contains(used))) {
+            queue.add(used);
+          }
+        }
+      }
+    }
+
+    await scan(app);
+    // Whether a change of package [name] can reach the patch. It cannot when
+    // the host never compiled the package and the patch does not import it (a
+    // dev dependency, what this plugin's command line needs), or when only this
+    // plugin uses it: that is the host's copy.
+    bool matters(String name) =>
+        name != runtimePackage &&
+        (imported.contains(name) ||
+            name == 'dynamic_modules' ||
+            (compiled.contains(name) &&
+                (!roots.containsKey(name)
+                    ? !_onlyRuntimeUsed(name)
+                    : now.pinned.containsKey(name) ||
+                          now.free.contains(name))));
     for (final row in hashes.entries) {
       final uri = Uri.parse(row.key as String), name = uri.pathSegments.first;
+      if (name != app && !matters(name)) continue;
       final root = roots[name] as Uri?;
       final file = root == null
           ? null
@@ -88,9 +138,22 @@ class BytecodeProducer implements CodeProducer {
           !await file.exists() ||
           await hashFile(file.path) != row.value) {
         changed.add(row.key as String);
-        if (name != app) dependencyChanged = true;
       }
     }
+    // A changed package the host compiled is carried, with what it imports.
+    for (final c in [...changed]) {
+      final name = c.startsWith('dependency:')
+          ? c.substring('dependency:'.length)
+          : Uri.parse(c).pathSegments.first;
+      if (compiled.contains(name) && now.free.contains(name)) await scan(name);
+    }
+    changed.removeWhere(
+      (c) =>
+          c.startsWith('dependency:') &&
+          !matters(c.substring('dependency:'.length)),
+    );
+    dependencyChanged = changed.any((c) => !c.startsWith('package:$app/'));
+    facts.keptImported = facts.keptPackages.intersection(imported);
     // A changed define changes every library that reads it, as an edit
     // of that library would.
     for (final reader in facts.defineReaders.values.expand((r) => r)) {
@@ -167,7 +230,7 @@ class BytecodeProducer implements CodeProducer {
           else if (c.startsWith('package:'))
             Uri.parse(c).pathSegments.first,
         for (final name in pinned.keys.cast<String>())
-          if (!roots.containsKey(name)) name,
+          if (!roots.containsKey(name) && matters(name)) name,
       };
       for (final name in changedPackages.toList()..sort()) {
         if (!pinned.containsKey(name)) continue;
@@ -179,7 +242,6 @@ class BytecodeProducer implements CodeProducer {
           version: oldState[name] is Map ? oldState[name]['version'] : null,
         );
       }
-      final now = await computePackagePins(run.config, app);
       facts.newlyPinned.addAll(
         now.pinned.keys.where((n) => !pinned.containsKey(n)).toList()..sort(),
       );
@@ -193,6 +255,31 @@ class BytecodeProducer implements CodeProducer {
     );
     this.dependencyChanged = dependencyChanged;
     tier = dependencyChanged ? 'whole' : 'lean';
+  }
+
+  /// Whether the host has package [name] only because this plugin needs it.
+  bool _onlyRuntimeUsed(String name) {
+    final row = (compileReceipt['pinned_packages'] as Map?)?[name];
+    final via = row is Map ? row['via'] : null;
+    return via is List && via.first == runtimePackage;
+  }
+
+  /// The first errors of a failed compile, and that the host's copy of this
+  /// plugin is what the patch compiles with, when the project's is another.
+  String _compileErrors(Map<String, dynamic> report) {
+    final errors = [
+      for (final row in report['diagnostics'] as List? ?? const [])
+        if (row is Map) '${row['message']}'.trim(),
+    ];
+    String? version(Map? inputs) =>
+        (inputs?[runtimePackage] as Map?)?['version'] as String?;
+    final host = version(run.receipt['package_inputs'] as Map?);
+    return [
+      for (final error in errors.take(3)) '$error; ',
+      if (host != null && host != packageVersion)
+        'the host has $runtimePackage $host, so a patch cannot use what '
+            'later versions added to it; ',
+    ].join();
   }
 
   final Map<String, _Module> _modules = {};
@@ -289,7 +376,7 @@ class BytecodeProducer implements CodeProducer {
     require(
       report['status'] != 'compile_failed',
       'PATCH_COMPILE_FAILED',
-      'Source compilation failed; evidence: $work',
+      'Source compilation failed: ${_compileErrors(report)}evidence: $work',
     );
     run.facts.report = report;
     run.rules.check(PatchStage.compile, run.facts);
@@ -330,7 +417,8 @@ class BytecodeProducer implements CodeProducer {
         extraEnvironment: run.inputs.flutterEnvironment,
       ),
     );
-    final compiling = _compile();
+    // Its failure is reported when it is awaited, also if it comes first.
+    final compiling = _compile()..ignore();
     try {
       await bundling;
     } catch (_) {
@@ -338,16 +426,32 @@ class BytecodeProducer implements CodeProducer {
       rethrow;
     }
     var outcome = await compiling;
+    var missing = const <String>{};
     // Lean rejected: the whole tier carries the free packages the module
     // used through the host interface, and may pass.
     if (outcome['status'] != 'compiled' && tier == 'lean' && wholeOwn != null) {
       tier = 'whole';
+      missing = {
+        for (final match in RegExp(
+          r'package:(\w+)/',
+        ).allMatches(jsonEncode(outcome['checks'])))
+          if (wholeOwn!.contains(match[1]) && !own.contains(match[1]))
+            match[1]!,
+      };
       outcome = await _compile();
     }
     run.facts
       ..tier = tier
       ..report = outcome;
     final hostFiles = (run.receipt['resources'] as Map?)?['files'] as Map?;
+    // Tools that leave out code the patch cannot reach list what is in it.
+    final emitted = outcome['emitted_libraries'] as List?;
+    final carried = tier == 'lean' || emitted == null
+        ? wholeOwn ?? own
+        : {
+            for (final uri in emitted)
+              ?RegExp(r'^package:patch\.\d+\.(\w+)/').firstMatch('$uri')?[1],
+          };
     return PatchCode(
       kind: 'bytecode',
       file: p.join(work, 'module.bc'),
@@ -367,10 +471,18 @@ class BytecodeProducer implements CodeProducer {
         if (tier == 'whole')
           'upgrade': {
             'dependency_changed': dependencyChanged,
-            'carried_packages': (wholeOwn!.toList()..sort()),
-            'message':
-                'Dependencies other than those pinned to the host run '
-                'in the module interpreter.',
+            'carried_packages': (carried.toList()..sort()),
+            'message': carriedReason(
+              {...carried}..remove(run.app),
+              changed: {
+                for (final c in run.facts.changed)
+                  if (c.startsWith('dependency:'))
+                    c.substring('dependency:'.length)
+                  else if (c.startsWith('package:'))
+                    Uri.parse(c).pathSegments.first,
+              }.difference(own),
+              missing: missing,
+            ),
           },
       },
     );

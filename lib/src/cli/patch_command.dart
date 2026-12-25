@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'core.dart';
 import 'sdk/host.dart';
 import 'sdk/environment.dart';
+import 'baseline/manifest.dart' show verifyPlatform;
 import 'baseline/repository.dart';
 import 'baseline/store.dart';
 import 'build/defines.dart';
@@ -18,6 +19,7 @@ import '../patch_file.dart';
 import 'patch/outputs.dart';
 import 'patch/package.dart' show newModuleId;
 import 'patch/pipeline.dart';
+import 'patch/summary.dart';
 import 'toolchain.dart';
 
 /// `patch`: the patch layer makes a draft from the source and the host's
@@ -70,8 +72,6 @@ Future<int> patchCommand(ArgResults args) async {
         args['version-code'] as String? ?? await buildNumber(project);
     final abi = platform == 'ios' ? 'ios-arm64' : 'arm64-v8a';
     lock = await lockCache(cache);
-    final sdk = await selectSdk(args, cache, commands);
-    trace('identify sdk');
     final baselines = BaselineRepository(
       p.join(cache, 'baselines'),
       offline
@@ -88,7 +88,6 @@ Future<int> patchCommand(ArgResults args) async {
       versionCode,
       abi: abi,
       expectedFingerprint: args['fingerprint'] as String?,
-      sdkRoot: sdk.root,
     );
     final output = p.absolute(
       args['out'] as String? ??
@@ -108,9 +107,17 @@ Future<int> patchCommand(ArgResults args) async {
         'strategy': resolved.strategy,
         'fingerprint': resolved.fingerprint,
       }, config);
-      stdout.writeln(jsonEncode({'command': 'patch', ...result}));
+      await _report(args, result);
       return 0;
     }
+    final sdk = await selectHostSdk(
+      args,
+      cache,
+      commands,
+      version: resolved.compile['flutter_version'] as String,
+      engine: resolved.compile['engine_commit'] as String,
+    );
+    trace('identify sdk');
     final request = PatchRequest(
       project: project,
       fingerprint: args['fingerprint'] as String?,
@@ -128,6 +135,7 @@ Future<int> patchCommand(ArgResults args) async {
       platform: platform,
       offline: offline,
       sourcePositions: args['source-positions'] == true,
+      relock: p.isWithin(cache, sdk.root),
     );
     await request.validate();
     // A patch uses the releases its host was built with, never newer ones,
@@ -145,6 +153,9 @@ Future<int> patchCommand(ArgResults args) async {
       commands,
       offline: offline,
     ).prepare(sdk, store, android: engine);
+    if (resolved.strategy != 'so') {
+      await verifyPlatform(resolved.compile, sdk.root);
+    }
     trace('managed sdk');
     final result =
         await PatchPipeline(
@@ -163,20 +174,22 @@ Future<int> patchCommand(ArgResults args) async {
     for (final warning in result['warnings'] as List? ?? const []) {
       stderr.writeln('WARNING: ${warning['code']}: ${warning['message']}');
     }
-    stdout.writeln(jsonEncode({'command': 'patch', ...located(result)}));
+    await _report(args, located(result));
     return 0;
   } catch (error) {
     final failure = error is Failure
         ? error
         : unexpectedFailure('PATCH_FAILED', 'Patch', error);
     stderr.writeln(
-      jsonEncode({
-        'command': 'patch',
-        'status': 'failed',
-        'code': failure.code,
-        'message': failure.message,
-        if (failure is PatchFailure) 'details': failure.details,
-      }),
+      _forPerson(args, stderr)
+          ? '$failure'
+          : jsonEncode({
+              'command': 'patch',
+              'status': 'failed',
+              'code': failure.code,
+              'message': failure.message,
+              if (failure is PatchFailure) 'details': failure.details,
+            }),
     );
     return 2;
   } finally {
@@ -186,6 +199,17 @@ Future<int> patchCommand(ArgResults args) async {
     }
   }
 }
+
+/// A person reads a terminal; anything else, or `--json`, gets JSON.
+bool _forPerson(ArgResults args, Stdout out) =>
+    args['json'] != true && stdioType(out) == StdioType.terminal;
+
+Future<void> _report(ArgResults args, Map<String, Object?> result) async =>
+    stdout.writeln(
+      _forPerson(args, stdout)
+          ? await patchSummary(result)
+          : jsonEncode({'command': 'patch', ...result}),
+    );
 
 /// Seals the draft in [dir], or the withdrawal [report] is, numbered now, as
 /// `<dir>/<fileName>`, signing it when the host trusts a key. A host that

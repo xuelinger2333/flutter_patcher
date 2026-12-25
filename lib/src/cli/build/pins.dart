@@ -32,10 +32,14 @@ class PackagePins {
   PackagePins(this.pinned, this.free, [this.offPlatform = const {}]);
 }
 
+/// Computes the pins of the application [app] in [config]. The dependencies
+/// of a package in [leaves] are not followed: what only it needs is neither
+/// pinned nor free.
 Future<PackagePins> computePackagePins(
   String config,
   String app, {
   String? platform,
+  Set<String> leaves = const {},
 }) async {
   final data = await readObject(config);
   final roots = <String, Directory>{};
@@ -61,6 +65,7 @@ Future<PackagePins> computePackagePins(
   }
 
   Future<List<String>> dependencies(String name) async {
+    if (leaves.contains(name)) return const [];
     final deps = (await pubspec(name))['dependencies'];
     return deps is Map
         ? [

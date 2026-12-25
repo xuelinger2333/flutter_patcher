@@ -178,6 +178,27 @@ Future<Map<String, dynamic>> packageRoots(String config) async {
   };
 }
 
+/// The packages that the Dart files of package [name] import or export. Reads
+/// more than the compiler would (a comment, a file nothing uses), never less.
+Future<Set<String>> importedPackages(
+  Map<String, dynamic> roots,
+  String name,
+) async {
+  final root = Directory.fromUri(roots[name] as Uri);
+  if (!await root.exists()) return const {};
+  final directive = RegExp(r'\b(?:import|export)\b[^;]*;');
+  final package = RegExp(r'package:(\w+)');
+  final found = <String>{};
+  await for (final file in root.list(recursive: true, followLinks: false)) {
+    if (file is! File || !file.path.endsWith('.dart')) continue;
+    final text = utf8.decode(await file.readAsBytes(), allowMalformed: true);
+    for (final match in directive.allMatches(text)) {
+      found.addAll(package.allMatches(match[0]!).map((m) => m[1]!));
+    }
+  }
+  return found;
+}
+
 Future<Map<String, Object?>> remapSources(
   String config,
   String destination,
