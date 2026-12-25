@@ -206,45 +206,17 @@ class BuildPipeline {
     var phase = 'prepare';
     final run = runner(work, () => phase);
 
-    Future<void> call(List<String> args) async {
-      await run(sdk.dart, [tool, ...args]);
-    }
-
     try {
-      final usage = await run(sdk.dart, [tool, '--help']);
-      require(
-        [
-          'inspect-build',
-          'compile-baseline',
-          'extract-surface',
-          'merge-interface',
-          '--out-details',
-        ].every(usage.contains),
-        'TOOLS_VERSION_UNSUPPORTED',
-        'CI tools with build inspection are required.',
-      );
+      await _requireTools(run);
       final project = await workspace.copyPackage(
         request.project,
         application: true,
       );
       final crlf = await crlfDartSources(project);
       final inputs = await inputsOf(request, project);
-      final pubspec = loadYaml(
-        await File(p.join(project, 'pubspec.yaml')).readAsString(),
-      ) as Map;
-      final package = pubspec['name'] as String;
+      final package = await _packageName(project);
       phase = 'pub-get';
-      await run(sdk.host.flutterLauncher(managed), [
-        '--suppress-analytics',
-        'pub',
-        'get',
-        '--enforce-lockfile',
-      ], cwd: project);
-      final packages = p.join(
-        workspace.resolution,
-        '.dart_tool/package_config.json',
-      );
-      final config = await readObject(packages);
+      final packages = await _pubGet(run, workspace, project);
       // A whole-tier patch carries every free package, so the host interface
       // also covers what they use of the pinned ones.
       final pins = await computePackagePins(
@@ -252,161 +224,57 @@ class BuildPipeline {
         package,
         platform: request.platform,
       );
-      // The patch runtime itself is no patch API.
-      final whole = pins.pinned.keys.toSet().difference({
-        ...pins.offPlatform,
-        'flutter_patcher',
-        'dynamic_modules',
-      });
-      final plugins = (config['packages'] as List).where(
-        (r) => r['name'] == 'flutter_patcher',
-      );
-      require(
-        plugins.length == 1,
-        'BUILD_BOOTSTRAP_UNAVAILABLE',
-        'The application must depend on flutter_patcher to build a bytecode release.',
-      );
-      final pluginRoot = File(packages).uri
-          .resolve(plugins.single['rootUri'] as String)
-          .toFilePath();
-      require(
-        await File(p.join(pluginRoot, 'lib/src/patch_bootstrap.dart')).exists(),
-        'BUILD_BOOTSTRAP_UNAVAILABLE',
-        'The flutter_patcher dependency has no PatchBootstrap; use a version with bytecode support.',
-      );
+      await _requireRuntime(packages);
       await installRuntimePackage(
         packages,
         package,
         request.target.substring(4),
       );
-      final platform = environment.sdkInput(
-        sdk,
-        managed,
-        'bin/cache/artifacts/engine/common/flutter_patched_sdk_product/platform_strong.dill',
-      );
-      final frontend = environment.sdkInput(
-        sdk,
-        managed,
-        sdk.host.toolchain('frontend_server_aot.dart.snapshot'),
-      );
+      final platform = environment.sdkInput(sdk, managed, _platformPath);
       final baseline = p.join(work, 'baseline');
       await Directory(baseline).create();
-      final analysis = p.join(work, 'analysis.dill');
-      const entry = 'package:dynamic_modules/host.dart';
       phase = 'analysis';
-      await run(sdk.dartAotRuntime, [
-        frontend,
-        '--sdk-root',
-        '${p.dirname(platform)}/',
-        '--target',
-        'flutter',
-        '--no-aot',
-        '--no-tfa',
-        '--link-platform',
-        ...defineArgs(inputs.compileDefines),
-        '--packages',
-        packages,
-        '--output-dill',
-        analysis,
-        entry,
-      ], cwd: project);
-      final refs = p.join(work, 'referenced.yaml'),
-          trimRefs = p.join(work, 'referenced-trim.yaml'),
-          protocol = p.join(work, 'protocol.yaml');
-      await call([
-        'extract-surface',
-        '--dill',
-        analysis,
-        '--own',
-        package,
-        if (pins.free.isNotEmpty) ...[
-          '--scan',
-          (pins.free.toList()..sort()).join(','),
-        ],
-        '--pinned',
-        (whole.toList()..sort()).join(','),
-        '--out-iface',
-        refs,
-        '--out-trim-iface',
-        trimRefs,
-      ]);
-      await call([
-        'gen-protocol-interface',
-        '--dill',
-        analysis,
-        '--out',
-        protocol,
-      ]);
+      final analysis = await _compileAnalysis(
+        run,
+        work,
+        project,
+        packages: packages,
+        platform: platform,
+        inputs: inputs,
+      );
+      final surface = await _extractSurface(run, work, analysis, package, pins);
       final iface = p.join(baseline, 'dynamic_interface.yaml');
       phase = 'interface';
-      final privates = p.join(work, 'platform-privates.yaml');
-      await call([
-        'gen-platform-privates',
-        '--platform',
-        platform,
-        '--out',
-        privates,
-      ]);
-      await call([
-        'merge-interface',
-        '--dill',
+      await _mergeInterface(
+        run,
+        work,
         analysis,
-        '--iface',
-        refs,
-        '--trim-iface',
-        trimRefs,
-        '--protocol',
-        protocol,
-        '--mode',
-        'whole',
-        '--platform-privates',
-        privates,
-        '--out-iface',
-        iface,
-        '--out-trim-iface',
-        p.join(work, 'trim_interface.yaml'),
-        '--out-details',
-        p.join(baseline, 'interface_detailed.json'),
-      ]);
+        surface,
+        platform: platform,
+        iface: iface,
+        details: p.join(baseline, 'interface_detailed.json'),
+      );
       phase = 'baseline-kernel';
       final virtual = await VirtualPackages.write(packages, [
         p.absolute(work),
         p.absolute(cache),
       ]);
-      await run(sdk.dart, [
-        tool,
-        'compile-baseline',
-        '--platform',
-        platform,
-        '--target',
-        'flutter',
-        '--no-aot',
-        '--no-tfa',
-        '--no-link-platform',
-        ...defineArgs(inputs.compileDefines),
-        ...virtual.compilerArgs,
-        '--packages',
-        virtual.packagesUri,
-        '--dynamic-interface',
-        iface,
-        '--dump-detailed-dynamic-interface',
-        p.join(baseline, 'compiler_interface.json'),
-        '--output',
-        p.join(baseline, 'app.dill'),
-        entry,
-      ], cwd: project);
-      await call([
-        'inspect-build',
-        ...virtual.compilerArgs,
-        '--dill',
-        p.join(baseline, 'app.dill'),
-        '--packages',
-        packages,
-        '--out',
+      await _compileBaseline(
+        run,
+        project,
         baseline,
-        '--compiler-interface',
-        p.join(baseline, 'compiler_interface.json'),
-      ]);
+        virtual: virtual,
+        platform: platform,
+        iface: iface,
+        inputs: inputs,
+      );
+      await _inspect(
+        run,
+        baseline,
+        virtual,
+        packages,
+        compilerInterface: p.join(baseline, 'compiler_interface.json'),
+      );
       final identity = fingerprint(
         await hashFile(p.join(baseline, 'app.dill')),
         sdk.engine,
@@ -481,20 +349,14 @@ class BuildPipeline {
               request,
             )
           : await verifyPackage(apk, baseline, request, hostTrust);
-      await call([
-        'inspect-build',
-        ...virtual.compilerArgs,
-        '--dill',
-        p.join(baseline, 'app.dill'),
-        '--packages',
-        packages,
-        '--out',
+      await _inspect(
+        run,
         baseline,
-        '--trace',
-        trace,
-        '--compiler-interface',
-        hostDump,
-      ]);
+        virtual,
+        packages,
+        trace: trace,
+        compilerInterface: hostDump,
+      );
       final kernel = await readObject(p.join(baseline, 'kernel_receipt.json'));
       // Preserve the actual host compiler's authoritative expanded interface.
       await File(hostDump).copy(p.join(baseline, 'compiler_interface.json'));
@@ -528,10 +390,7 @@ class BuildPipeline {
         'engine_commit': sdk.engine,
         'build_id': engine['build_id'],
         'runtime_bootstrap': true,
-        'platform': {
-          'path': 'bin/cache/artifacts/engine/common/flutter_patched_sdk_product/platform_strong.dill',
-          'sha256': await hashFile(platform),
-        },
+        'platform': {'path': _platformPath, 'sha256': await hashFile(platform)},
       };
       phase = 'archive';
       final archived = await baselines.save(
@@ -567,6 +426,254 @@ class BuildPipeline {
     }
   }
 
+  static const _platformPath =
+      'bin/cache/artifacts/engine/common/flutter_patched_sdk_product/platform_strong.dill';
+
+  /// The entry [installRuntimePackage] generates; it starts the application.
+  static const _hostEntry = 'package:dynamic_modules/host.dart';
+
+  Future<void> _requireTools(StepRunner run) async {
+    final usage = await run(sdk.dart, [tool, '--help']);
+    require(
+      [
+        'inspect-build',
+        'compile-baseline',
+        'extract-surface',
+        'merge-interface',
+        '--out-details',
+      ].every(usage.contains),
+      'TOOLS_VERSION_UNSUPPORTED',
+      'CI tools with build inspection are required.',
+    );
+  }
+
+  Future<String> _packageName(String project) async =>
+      (loadYaml(await File(p.join(project, 'pubspec.yaml')).readAsString())
+              as Map)['name']
+          as String;
+
+  /// Resolves the copy [project]; returns its package configuration.
+  Future<String> _pubGet(
+    StepRunner run,
+    BuildWorkspace workspace,
+    String project,
+  ) async {
+    await run(sdk.host.flutterLauncher(managed), [
+      '--suppress-analytics',
+      'pub',
+      'get',
+      '--enforce-lockfile',
+    ], cwd: project);
+    return p.join(workspace.resolution, '.dart_tool/package_config.json');
+  }
+
+  /// The application must depend on a flutter_patcher that loads modules.
+  Future<void> _requireRuntime(String packages) async {
+    final config = await readObject(packages);
+    final plugins = (config['packages'] as List).where(
+      (r) => r['name'] == 'flutter_patcher',
+    );
+    require(
+      plugins.length == 1,
+      'BUILD_BOOTSTRAP_UNAVAILABLE',
+      'The application must depend on flutter_patcher to build a bytecode release.',
+    );
+    final pluginRoot = File(packages).uri
+        .resolve(plugins.single['rootUri'] as String)
+        .toFilePath();
+    require(
+      await File(p.join(pluginRoot, 'lib/src/patch_bootstrap.dart')).exists(),
+      'BUILD_BOOTSTRAP_UNAVAILABLE',
+      'The flutter_patcher dependency has no PatchBootstrap; use a version with bytecode support.',
+    );
+  }
+
+  /// Compiles the application with the platform linked in, for the tools to
+  /// read what it uses; returns the kernel file.
+  Future<String> _compileAnalysis(
+    StepRunner run,
+    String work,
+    String project, {
+    required String packages,
+    required String platform,
+    required BuildInputs inputs,
+  }) async {
+    final analysis = p.join(work, 'analysis.dill');
+    final frontend = environment.sdkInput(
+      sdk,
+      managed,
+      sdk.host.toolchain('frontend_server_aot.dart.snapshot'),
+    );
+    await run(sdk.dartAotRuntime, [
+      frontend,
+      '--sdk-root',
+      '${p.dirname(platform)}/',
+      '--target',
+      'flutter',
+      '--no-aot',
+      '--no-tfa',
+      '--link-platform',
+      ...defineArgs(inputs.compileDefines),
+      '--packages',
+      packages,
+      '--output-dill',
+      analysis,
+      _hostEntry,
+    ], cwd: project);
+    return analysis;
+  }
+
+  /// What the application uses of its packages and what the module protocol
+  /// needs, as partial interfaces.
+  Future<({String refs, String trimRefs, String protocol})> _extractSurface(
+    StepRunner run,
+    String work,
+    String analysis,
+    String package,
+    PackagePins pins,
+  ) async {
+    // The patch runtime itself is no patch API.
+    final whole = pins.pinned.keys.toSet().difference({
+      ...pins.offPlatform,
+      'flutter_patcher',
+      'dynamic_modules',
+    });
+    final refs = p.join(work, 'referenced.yaml'),
+        trimRefs = p.join(work, 'referenced-trim.yaml'),
+        protocol = p.join(work, 'protocol.yaml');
+    await run(sdk.dart, [
+      tool,
+      'extract-surface',
+      '--dill',
+      analysis,
+      '--own',
+      package,
+      if (pins.free.isNotEmpty) ...[
+        '--scan',
+        (pins.free.toList()..sort()).join(','),
+      ],
+      '--pinned',
+      (whole.toList()..sort()).join(','),
+      '--out-iface',
+      refs,
+      '--out-trim-iface',
+      trimRefs,
+    ]);
+    await run(sdk.dart, [
+      tool,
+      'gen-protocol-interface',
+      '--dill',
+      analysis,
+      '--out',
+      protocol,
+    ]);
+    return (refs: refs, trimRefs: trimRefs, protocol: protocol);
+  }
+
+  /// Writes the host interface [iface], and in [details] why each entry is
+  /// in it.
+  Future<void> _mergeInterface(
+    StepRunner run,
+    String work,
+    String analysis,
+    ({String refs, String trimRefs, String protocol}) surface, {
+    required String platform,
+    required String iface,
+    required String details,
+  }) async {
+    final privates = p.join(work, 'platform-privates.yaml');
+    await run(sdk.dart, [
+      tool,
+      'gen-platform-privates',
+      '--platform',
+      platform,
+      '--out',
+      privates,
+    ]);
+    await run(sdk.dart, [
+      tool,
+      'merge-interface',
+      '--dill',
+      analysis,
+      '--iface',
+      surface.refs,
+      '--trim-iface',
+      surface.trimRefs,
+      '--protocol',
+      surface.protocol,
+      '--mode',
+      'whole',
+      '--platform-privates',
+      privates,
+      '--out-iface',
+      iface,
+      '--out-trim-iface',
+      p.join(work, 'trim_interface.yaml'),
+      '--out-details',
+      details,
+    ]);
+  }
+
+  /// Compiles the kernel patches are compiled against into [baseline].
+  Future<void> _compileBaseline(
+    StepRunner run,
+    String project,
+    String baseline, {
+    required VirtualPackages virtual,
+    required String platform,
+    required String iface,
+    required BuildInputs inputs,
+  }) async {
+    await run(sdk.dart, [
+      tool,
+      'compile-baseline',
+      '--platform',
+      platform,
+      '--target',
+      'flutter',
+      '--no-aot',
+      '--no-tfa',
+      '--no-link-platform',
+      ...defineArgs(inputs.compileDefines),
+      ...virtual.compilerArgs,
+      '--packages',
+      virtual.packagesUri,
+      '--dynamic-interface',
+      iface,
+      '--dump-detailed-dynamic-interface',
+      p.join(baseline, 'compiler_interface.json'),
+      '--output',
+      p.join(baseline, 'app.dill'),
+      _hostEntry,
+    ], cwd: project);
+  }
+
+  /// Writes the kernel receipt and class records of [baseline]'s kernel; with
+  /// the host build's [trace], what that build kept.
+  Future<void> _inspect(
+    StepRunner run,
+    String baseline,
+    VirtualPackages virtual,
+    String packages, {
+    String? trace,
+    required String compilerInterface,
+  }) async {
+    await run(sdk.dart, [
+      tool,
+      'inspect-build',
+      ...virtual.compilerArgs,
+      '--dill',
+      p.join(baseline, 'app.dill'),
+      '--packages',
+      packages,
+      '--out',
+      baseline,
+      if (trace != null) ...['--trace', trace],
+      '--compiler-interface',
+      compilerInterface,
+    ]);
+  }
+
   /// SO host: the app built with the managed engine behind the generated
   /// entry that hands a patch's resources to the engine, its host policy
   /// packaged, archived as one release object. No kernel or interface.
@@ -590,21 +697,9 @@ class BuildPipeline {
       );
       final crlf = await crlfDartSources(project);
       final inputs = await inputsOf(request, project);
-      final package =
-          (loadYaml(await File(p.join(project, 'pubspec.yaml')).readAsString())
-                  as Map)['name']
-              as String;
+      final package = await _packageName(project);
       phase = 'pub-get';
-      await run(sdk.host.flutterLauncher(managed), [
-        '--suppress-analytics',
-        'pub',
-        'get',
-        '--enforce-lockfile',
-      ], cwd: project);
-      final packages = p.join(
-        workspace.resolution,
-        '.dart_tool/package_config.json',
-      );
+      final packages = await _pubGet(run, workspace, project);
       require(
         ((await readObject(packages))['packages'] as List).any(
           (r) => r['name'] == 'flutter_patcher',
