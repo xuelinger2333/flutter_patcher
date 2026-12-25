@@ -361,7 +361,7 @@ The patch is made; part of it does not take effect everywhere.
 | `PATCH_NATIVE_ASSET_READER` | Native code reads an asset this patch changes | Native code still sees the app's original asset |
 | `PATCH_BACKGROUND_ENTRY` | An entry point runs in a separate Flutter engine, such as a background task | That entry point runs the app's original code and assets |
 | `PATCH_RESOURCE_SIZE` | The patch's assets exceed 16 MB in total | They stay in memory for the life of the process |
-| `PATCH_SOURCE_POSITIONS_UNSUPPORTED` | `--source-positions` was given for a host built with older tools | The patch works, without line numbers; a new store release has them |
+| `PATCH_SOURCE_POSITIONS_UNSUPPORTED` | `--source-positions` was given for a host built with older tools, as some of flutter_patcher 1.1.0 and 1.1.1 are | The patch works, without line numbers; a new store release has them |
 | `PATCH_FLUTTER_PACKAGES_KEPT` | The project uses a newer Flutter than the host, and the app imports a package that comes with Flutter, such as `meta` | The patch uses the host's version; what changed in later ones takes effect with the next store release |
 
 ### `patch`: other errors

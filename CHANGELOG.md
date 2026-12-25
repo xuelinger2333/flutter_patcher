@@ -45,7 +45,8 @@ Docs: [Within 1.1](doc/upgrading.md#within-11)
 - Now: `patch --source-positions` adds the line tables. It is off by
   default because the patch is larger: on a module of 5,840 functions the
   bytecode grew by 32%. The source text is not included.
-- The hosts already released need no rebuild.
+- Apps already released with 1.1.2 or newer get this without a rebuild. Those
+  built with 1.1.0 or 1.1.1 may be patched as before, without it.
 
 ### Smaller bytecode patches
 
@@ -58,7 +59,8 @@ Docs: [Within 1.1](doc/upgrading.md#within-11)
   bytecode to 1.2 MB. What can be patched does not change: the checks still
   see the complete code, and if leaving something out fails, the patch is
   written complete, as before.
-- The hosts already released need no rebuild.
+- Apps already released with 1.1.2 or newer get this without a rebuild. Those
+  built with 1.1.0 or 1.1.1 may be patched as before, without it.
 
 ### Patches of apps without `cupertino_icons`
 
@@ -79,7 +81,8 @@ Docs: [Within 1.1](doc/upgrading.md#within-11)
   inherited member. A patch carrying 35 packages compiled in 129 seconds.
 - Now: it looks the member up. The same patch compiles in 29 seconds, into
   the same bytecode.
-- The hosts already released need no rebuild.
+- Apps already released with 1.1.2 or newer get this without a rebuild. Those
+  built with 1.1.0 or 1.1.1 may be patched as before, without it.
 
 ### The maintainer command `interface` is gone
 

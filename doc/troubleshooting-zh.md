@@ -361,7 +361,7 @@ WARNING: BASELINE_STORE_LOCAL: this host's baseline is kept only in …; every p
 | `PATCH_NATIVE_ASSET_READER` | 原生代码读取了这个补丁改动的资源 | 原生代码读到的仍是安装包中的原始资源 |
 | `PATCH_BACKGROUND_ENTRY` | 某个入口运行在独立的 Flutter 引擎中，例如后台任务 | 该入口运行安装包中的原始代码和资源 |
 | `PATCH_RESOURCE_SIZE` | 补丁中的资源合计超过 16 MB | 它们在进程存活期间一直占用内存 |
-| `PATCH_SOURCE_POSITIONS_UNSUPPORTED` | 使用了 `--source-positions`，而宿主是用较早的工具构建的 | 补丁照常可用，只是没有行号；新的商店版本支持 |
+| `PATCH_SOURCE_POSITIONS_UNSUPPORTED` | 使用了 `--source-positions`，而宿主是用较早的工具构建的（部分 1.1.0、1.1.1 宿主） | 补丁照常可用，只是没有行号；新的商店版本支持 |
 | `PATCH_FLUTTER_PACKAGES_KEPT` | 项目使用的 Flutter 比宿主新，而应用引入了 Flutter 自带版本的包，例如 `meta` | 补丁使用宿主的版本；更新版本中的改动随下一次商店版本生效 |
 
 ### `patch`：其他错误
