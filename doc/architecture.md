@@ -156,7 +156,7 @@ failed start    past the threshold, returns to the app's built-in version
 | Packages that depend on those (bytecode) | ❌ | They stay in the host with the package they depend on |
 | FFI calls in a package the patch carries (bytecode) | ❌ | The whole package is checked, also the code the patch leaves out, and the interpreter cannot make FFI calls; keep FFI calls in a package the host keeps, such as a plugin |
 | `IconData` built at run time (bytecode) | ❌ | A patch's icon font keeps only the constant icons it uses; a host built with `build --no-tree-shake-icons` has no such limit, see [Icon fonts](cli.md#icon-fonts) |
-| Flutter SDK version | ❌ | A patch is built with the same Flutter version as its host |
+| Flutter SDK version | ❌ | The app keeps the Flutter it was built with. The project may use a newer one: `patch` compiles with the app's |
 
 `patch` checks these limits and fails with an error code when a change breaks one. In the following cases it builds the patch but warns, because part of the change does not take effect:
 

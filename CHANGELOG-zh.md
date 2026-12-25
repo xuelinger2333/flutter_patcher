@@ -4,6 +4,29 @@
 
 ## 未发布
 
+### 升级 flutter_patcher 或 Flutter 后，仍可为已上线的 App 打补丁
+
+**变更** · CLI · flutter_patcher 1.1.5
+
+- 之前：每个已上线的 App 都要用构建它时的 flutter_patcher 版本打补丁，否则报 `PATCH_NATIVE_CHANGE`；升级 Flutter 后，要自己用 `--flutter-sdk` 指定旧版本。
+- 现在：升级依赖后，直接为任何用 1.1.0 或更新版本构建的 App 打补丁。`patch` 自动使用构建该 App 的 Flutter，本机没有时下载一次。
+- 只有 flutter_patcher 命令行用到的包（`args`、`yaml` 等）、开发依赖，以及 App 从未用到的包有版本变化时，不再影响补丁：之前会被拒绝，或使补丁变大。
+- 第三方插件和原生代码的检查不变。
+
+文档：[在 1.1 之间升级](doc/upgrading-zh.md#在-11-之间升级)
+
+### `patch` 直接说明补丁为什么这么大
+
+**变更** · CLI · flutter_patcher 1.1.5
+
+- 之前：`patch` 只输出一行很长的 JSON，补丁携带依赖包的原因要到报告中找。
+- 现在：在终端中用几行文字说明大小、原因、文件位置和下一步。脚本中的输出仍是 JSON；加 `--json` 时终端中也是。
+- 每个命令的 `--help` 只列出对它有用的选项，`flutter_patcher --help` 说明每个命令的用途。原来的选项都仍然接受。
+
+### 支持 Flutter 3.50.2、3.50.3 和 3.50.4
+
+**新增** · 引擎、工具 · flutter_patcher 1.1.5
+
 ### 补丁代码的错误堆栈可以显示行号
 
 **新增** · CLI、工具 · flutter_patcher 1.1.5
@@ -192,7 +215,7 @@
   `BUILD_APK_INVALID`。
 - `libpatcher_boot.so` 按 16 KB 内存页对齐，满足 Google Play 对 64 位原生代码的要求。
 
-文档：[从 1.1.1 升级到 1.1.2](doc/upgrading-zh.md#从-111-升级到-112)
+文档：[在 1.1 之间升级](doc/upgrading-zh.md#在-11-之间升级)
 
 ### `build --no-tree-shake-icons`
 

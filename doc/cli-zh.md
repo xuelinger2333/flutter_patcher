@@ -194,6 +194,7 @@ dart run flutter_patcher patch android --dart-define=API_URL=https://api2.exampl
 | `--assets <key>` | 只覆盖这些资源 key；可重复 | 所有改动过的资源 |
 | `--target <file>` | 入口文件；必须与 `build` 使用的相同 | 宿主的入口文件 |
 | `--out <dir>` | 输出目录；必须不存在 | `.dart_tool/flutter_patcher/patches/<timestamp>/` |
+| `--json` | 在终端中也输出 JSON | 仅在脚本中输出 JSON |
 | `--baseline-store <uri>` | 从这里读取基线 | `flutter_patcher.yaml` 中的 `baseline_store` |
 
 ### 补丁中的编译期变量
@@ -205,7 +206,7 @@ dart run flutter_patcher patch android --dart-define=API_URL=https://api2.exampl
 
 ### 输出
 
-输出目录中有补丁文件（命名规则见[补丁文件](#补丁文件)）、报告 `patch.json`，以及封装之前的补丁 `patch.draft`（`--withdraw` 时没有）。stdout 输出一行 JSON，最常用的是 `file`：
+输出目录中有补丁文件（命名规则见[补丁文件](#补丁文件)）、报告 `patch.json`，以及封装之前的补丁 `patch.draft`（`--withdraw` 时没有）。在终端中运行时，stdout 用几行文字说明补丁的大小、为什么这么大、文件在哪里、下一步做什么。在脚本中运行或加 `--json` 时，stdout 输出一行 JSON，最常用的是 `file`：
 
 | 字段 | 值 |
 |---|---|
@@ -217,11 +218,12 @@ dart run flutter_patcher patch android --dart-define=API_URL=https://api2.exampl
 | `patch_key` | 宿主的补丁公钥；不签名宿主为 `-` |
 | `platform`、`abi`、`strategy`、`fingerprint`、`scope` | 文件所属的宿主 |
 | `changed`、`warnings` | 仅补丁：改动了什么，以及需要留意什么 |
+| `upgrade` | 仅当补丁携带依赖包：`message` 说明原因，`carried_packages` 列出这些包 |
 | `defines` | 仅当补丁修改或新增了编译期变量：`changed` 和 `added` 列出变量名 |
 
 > **注意**：签名宿主在本机没有私钥时，`patch` 仍以 `0` 退出，只是 `"file":null`。脚本中要检查 `file`，或在 CI 中设置 `FLUTTER_PATCHER_KEYS`。
 
-**警告**：补丁照常生成，但运行时有以下限制，见[能更新什么](architecture-zh.md#能更新什么)：`PATCH_NATIVE_ASSET_READER`（原生代码读到的仍是原资源）、`PATCH_BACKGROUND_ENTRY`（后台入口运行原代码）、`PATCH_RESOURCE_SIZE`（补丁资源常驻内存）。
+**警告**：补丁照常生成，但运行时有以下限制，见[能更新什么](architecture-zh.md#能更新什么)：`PATCH_NATIVE_ASSET_READER`（原生代码读到的仍是原资源）、`PATCH_BACKGROUND_ENTRY`（后台入口运行原代码）、`PATCH_RESOURCE_SIZE`（补丁资源常驻内存）。`PATCH_SOURCE_POSITIONS_UNSUPPORTED` 表示这个宿主太旧，补丁中没有行号；`PATCH_FLUTTER_PACKAGES_KEPT` 表示项目用了更新的 Flutter，而宿主保留它自己的那几个 Flutter 依赖包。
 
 **错误**：以 `2` 退出，stderr 输出 JSON 错误；改动被拒绝时附带 `details`。
 
@@ -232,7 +234,7 @@ dart run flutter_patcher patch android --dart-define=API_URL=https://api2.exampl
 | `PATCH_NATIVE_CHANGE` 等拒绝改动的错误码 | 补丁无法携带这处改动；见[能更新什么](architecture-zh.md#能更新什么) | 还原这部分改动，或发布商店版本 |
 | `PATCH_DEFINE_UNREAD` | 没有 Dart 源码读取传入的编译期变量 | 检查变量名 |
 | `PATCH_BUILD_INPUTS_MISMATCH` | `--target` 不是宿主的入口文件，或宿主构建时 `pubspec.yaml` 中没有 `version` 而现在有 | 去掉 `--target`；去掉 `version`，或发布新的宿主 |
-| `PATCH_BASELINE_INCOMPATIBLE` | 宿主是用 flutter_patcher 1.0 或另一个 Flutter 版本构建的 | 1.0 的宿主用 flutter_patcher 1.0.0+1 打补丁；用 `--flutter-sdk` 指定宿主构建时的 Flutter |
+| `PATCH_BASELINE_INCOMPATIBLE` | 宿主是用 flutter_patcher 1.0 构建的；`--flutter-sdk` 指定的不是构建宿主的版本；或项目无法用构建宿主的 Flutter 解析依赖 | 1.0 的宿主用 flutter_patcher 1.0.0+1 打补丁；去掉 `--flutter-sdk`；其余情况见 `message` |
 
 ## publish
 
@@ -404,8 +406,8 @@ dart run flutter_patcher doctor --project . --baseline-store s3://my-bucket/base
 
 | 情况 | stdout | stderr | 退出码 |
 |---|---|---|---|
-| 成功 | 一行 JSON。例外：`serve` 不输出，`doctor` 不加 `--json` 时输出检查清单，`keys export --base64` 输出密钥包 | 警告和进度 | `0` |
-| `build`、`patch` 或 `baseline` 失败 | 无 | 一行 JSON，包含 `command`、`status`（`failed`）、`code` 和 `message`；改动被拒绝时 `patch` 附带 `details` | `2` |
+| 成功 | 一行 JSON。例外：`patch` 在终端中不加 `--json` 时输出文字说明，`serve` 不输出，`doctor` 不加 `--json` 时输出检查清单，`keys export --base64` 输出密钥包 | 警告和进度 | `0` |
+| `build`、`patch` 或 `baseline` 失败 | 无 | 一行 JSON（`patch` 在终端中不加 `--json` 时是 `CODE: message`），包含 `command`、`status`（`failed`）、`code` 和 `message`；改动被拒绝时 `patch` 附带 `details` | `2` |
 | 其他命令失败 | 无 | `CODE: message` | `2` |
 | `doctor` 的某项检查未通过 | 检查清单，或 JSON 报告 | `CODE: message` | `1` |
 | 命令或选项不存在 | 无 | `USAGE_ERROR: message` | `2` |
@@ -417,7 +419,7 @@ dart run flutter_patcher doctor --project . --baseline-store s3://my-bucket/base
 | 选项 | 命令 | 说明 | 默认值 |
 |---|---|---|---|
 | `--project <dir>` | `baseline` 以外的所有命令 | 项目目录 | 当前目录 |
-| `--flutter-sdk <path>` | `build`、`patch`、`doctor` | 使用的 Flutter SDK | `PATH` 中的 Flutter |
+| `--flutter-sdk <path>` | `build`、`patch`、`doctor` | 使用的 Flutter SDK。`patch` 只接受构建宿主的版本 | `PATH` 中的 Flutter；与宿主的版本不同时，`patch` 使用自己缓存的该版本，没有则下载 |
 | `--offline` | `build`、`patch`、`doctor` | 只使用本机已校验的缓存，不访问网络；`patch --offline` 也只从本机缓存读取基线 | 关闭 |
 | `--cache-dir <dir>` | `build`、`patch`、`doctor` | 缓存目录，必须位于 `~/.flutter_patcher` 或项目的 `.dart_tool/flutter_patcher` 之下 | `~/.flutter_patcher` |
 | `-h`、`--help` | 所有命令 | 输出该命令的选项 | |

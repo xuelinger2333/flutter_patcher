@@ -23,7 +23,7 @@ Changes to native code or to the Flutter version still need a store release.
 
 | Flutter | Android | iOS |
 |---|:---:|:---:|
-| 3.47.0 – 3.50.1 | ✅ | ✅ |
+| 3.47.0 – 3.50.4 | ✅ | ✅ |
 
 | For | You need |
 |---|---|

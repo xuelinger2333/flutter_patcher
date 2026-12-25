@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+### Shipped apps take patches after flutter_patcher or Flutter is upgraded
+
+**Changed** · CLI · flutter_patcher 1.1.5
+
+- Before: each shipped app had to be patched with the flutter_patcher version
+  that built it, or `patch` failed with `PATCH_NATIVE_CHANGE`. After a Flutter
+  upgrade the old version had to be found and passed with `--flutter-sdk`.
+- Now: upgrade the dependency and patch any app built with 1.1.0 or newer.
+  `patch` uses the Flutter that built the app, and downloads it once if this
+  computer does not have it.
+- Version changes of packages that only flutter_patcher's command line uses
+  (`args`, `yaml`), of dev dependencies and of packages the app never used no
+  longer matter: they used to fail the patch or make it larger.
+- The checks of other plugins and of native code are unchanged.
+
+Docs: [Within 1.1](doc/upgrading.md#within-11)
+
+### `patch` says why a patch is large
+
+**Changed** · CLI · flutter_patcher 1.1.5
+
+- Before: `patch` printed one long line of JSON, and why a patch carried
+  packages had to be found in the report.
+- Now: in a terminal it says in a few lines how large the patch is, why, where
+  the file is and what to do next. Scripts still get JSON; so does a terminal
+  with `--json`.
+- The `--help` of each command lists only the options that matter to it, and
+  `flutter_patcher --help` says what each command is for. Every option that was
+  accepted still is.
+
+### Flutter 3.50.2, 3.50.3 and 3.50.4
+
+**Added** · engine, tools · flutter_patcher 1.1.5
+
 ### Line numbers in the stack traces of patched code
 
 **Added** · CLI, tools · flutter_patcher 1.1.5
@@ -281,7 +315,7 @@ Docs: [build](doc/cli.md#build)
 - `libpatcher_boot.so` is aligned for 16 KB memory pages, as Google Play
   requires of 64-bit native code.
 
-Docs: [From 1.1.1 to 1.1.2](doc/upgrading.md#from-111-to-112)
+Docs: [Within 1.1](doc/upgrading.md#within-11)
 
 ### `build --no-tree-shake-icons`
 

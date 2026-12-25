@@ -34,7 +34,7 @@ No. Only apps built with `dart run flutter_patcher build` accept patches, becaus
 
 ### Can a patch be made with another Flutter version than its release?
 
-No. A patch is built with the Flutter version that built its release, so after upgrading Flutter, ship a new store release; for an older release, select its Flutter with `--flutter-sdk`. See [What can be patched](architecture.md#what-can-be-patched).
+Your project can use a newer Flutter: `patch` finds the version that built the release, downloads it if needed, and compiles with it. The patch cannot use what only the newer Flutter has; that needs a new store release. See [What can be patched](architecture.md#what-can-be-patched).
 
 ### Does a patch survive a store update of the app?
 

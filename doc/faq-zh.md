@@ -34,7 +34,7 @@
 
 ### 能用与发布版本不同的 Flutter 版本生成补丁吗？
 
-不能。补丁必须用构建该版本的 Flutter 生成，所以升级 Flutter 后要发布新的商店版本；为旧版本生成补丁时，用 `--flutter-sdk` 指定它的 Flutter。见[能更新什么](architecture-zh.md#能更新什么)。
+项目可以使用更新的 Flutter：`patch` 会找到构建该版本的 Flutter，需要时自动下载，并用它编译。补丁不能使用只有新版 Flutter 才有的内容，那需要发布新的商店版本。见[能更新什么](architecture-zh.md#能更新什么)。
 
 ### 用户从商店升级 App 后，补丁还生效吗？
 

@@ -94,7 +94,8 @@ If the baseline was deleted, that build can no longer be patched: ship a new sto
 | `message` | Fix |
 |---|---|
 | `This host was built with flutter_patcher 1.0; …` | Patch, publish and withdraw for that host with flutter_patcher 1.0.0+1; see [Upgrading from 1.0](upgrading.md) |
-| `SDK differs from baseline`, or `SDK or engine build differs from the release` | A patch is built with the Flutter version that built its release. Switch to it, or pass `--flutter-sdk <path>` |
+| `The released app was built with Flutter …, not …` | `--flutter-sdk` names another version. Drop it and `patch` uses the right one |
+| `… the project no longer resolves with it …` | The project or a dependency needs a newer Flutter than the app has. Patch from code that still supports the older one, or ship a store release |
 | A message that ends in `rebuild host`, or starts with `Rebuild this bytecode host` | The host lacks records this version needs. Build and ship a new host |
 | From `publish`: `… is not a patch output of this flutter_patcher; patch again.` | The `--patch` directory was written by flutter_patcher 1.0. Run `patch` again |
 
@@ -281,7 +282,7 @@ To see how the device judges a file, pass its first 146 bytes to `FlutterPatcher
 | `FLUTTER_VERSION_INVALID` | The Flutter version cannot be read | Run `flutter --version` to check the SDK |
 | `SDK_NOT_READY` | The selected Flutter SDK is not initialized, or its cache is incomplete | Run `flutter doctor` once, then retry |
 | `SDK_PREPARE_FAILED` | The Flutter SDK copy flutter_patcher builds with cannot be prepared | Check the network and disk space, then retry |
-| `ENGINE_ARTIFACT_MISSING` | No flutter_patcher engine exists for this Flutter version, or it cannot be downloaded | Use Flutter 3.47.0 to 3.50.1; check the network |
+| `ENGINE_ARTIFACT_MISSING` | No flutter_patcher engine exists for this Flutter version, or it cannot be downloaded | Use Flutter 3.47.0 to 3.50.4; check the network |
 | `ARTIFACT_INDEX_UNREACHABLE` | `build` or `patch` cannot download the artifact index, the list of current engines and tools | Check the network and run again. `--offline` uses the index cached on this machine, whose tools may be older than the current ones |
 | `ENGINE_ARTIFACT_MISMATCH`<br>`ARTIFACT_HASH_MISMATCH`<br>`ARTIFACT_INVALID`<br>`ENGINE_MANIFEST_INVALID`<br>`TOOLS_ARTIFACT_MISSING`<br>`TOOLS_VERSION_UNSUPPORTED`<br>`EMBEDDING_POM_UNAVAILABLE` | A downloaded engine or tool file is incomplete or fails its checksum | Check the network and retry; a damaged cache entry is set aside and downloaded again |
 | `CACHE_INVALID` | A path the command uses (cache, project, store, keys, output or receipt) is or passes through a symbolic link | Use the real path |
@@ -342,7 +343,7 @@ Why each is refused is in [What can be patched](architecture.md#what-can-be-patc
 
 | Code | When it appears | Fix |
 |---|---|---|
-| `PATCH_NATIVE_CHANGE` | Native code, a native plugin or a build hook changed, or a native dependency was added. A flutter_patcher version other than the host's counts as such a change | Revert the native change or ship a store release; patch with the flutter_patcher version the host was built with. Without a native change, see [Every file shows as changed](#every-file-shows-as-changed) |
+| `PATCH_NATIVE_CHANGE` | Native code, a native plugin or a build hook changed, or a native dependency was added. | Revert the native change or ship a store release. Without a native change, see [Every file shows as changed](#every-file-shows-as-changed) |
 | `PATCH_PINNED_PACKAGE_CHANGED` | A package that must stay at its baseline version, because it has native code or native code depends on it, changed version | Pin it to the baseline version under `dependency_overrides`, as `message` shows |
 | `PATCH_FFI_UNSUPPORTED` | Code the patch carries calls native functions through `dart:ffi`; the patch carries the whole package, not only the changed lines | Move the FFI calls into a package the host keeps, such as a plugin, or ship a store release |
 | `PATCH_UNSAFE` | The bytecode compatibility check failed | Read the violations in `message` |
@@ -360,6 +361,8 @@ The patch is made; part of it does not take effect everywhere.
 | `PATCH_NATIVE_ASSET_READER` | Native code reads an asset this patch changes | Native code still sees the app's original asset |
 | `PATCH_BACKGROUND_ENTRY` | An entry point runs in a separate Flutter engine, such as a background task | That entry point runs the app's original code and assets |
 | `PATCH_RESOURCE_SIZE` | The patch's assets exceed 16 MB in total | They stay in memory for the life of the process |
+| `PATCH_SOURCE_POSITIONS_UNSUPPORTED` | `--source-positions` was given for a host built with older tools | The patch works, without line numbers; a new store release has them |
+| `PATCH_FLUTTER_PACKAGES_KEPT` | The project uses a newer Flutter than the host, and the app imports a package that comes with Flutter, such as `meta` | The patch uses the host's version; what changed in later ones takes effect with the next store release |
 
 ### `patch`: other errors
 

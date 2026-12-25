@@ -193,6 +193,7 @@ These keep the host's values and cannot be changed by `patch`, so it has no opti
 | `--assets <key>` | Overrides only these asset keys; repeatable | Every changed asset |
 | `--target <file>` | Entry file; it must be the one `build` used | The host's entry file |
 | `--out <dir>` | Output directory; it must not exist | `.dart_tool/flutter_patcher/patches/<timestamp>/` |
+| `--json` | Prints JSON in a terminal too | JSON only in scripts |
 | `--baseline-store <uri>` | Reads the baseline here | `baseline_store` in `flutter_patcher.yaml` |
 
 ### Defines in a patch
@@ -204,7 +205,7 @@ These keep the host's values and cannot be changed by `patch`, so it has no opti
 
 ### Output
 
-The output directory holds the patch file (named as in [Patch files](#patch-files)), the report `patch.json`, and `patch.draft`, the patch before sealing (not with `--withdraw`). stdout holds one JSON line; the field you need most is `file`:
+The output directory holds the patch file (named as in [Patch files](#patch-files)), the report `patch.json`, and `patch.draft`, the patch before sealing (not with `--withdraw`). In a terminal, stdout says in a few lines how large the patch is and why, where the file is and what to do next. In a script, or with `--json`, stdout holds one JSON line; the field you need most is `file`:
 
 | Field | Value |
 |---|---|
@@ -216,11 +217,12 @@ The output directory holds the patch file (named as in [Patch files](#patch-file
 | `patch_key` | The host's patch public key, or `-` for an unsigned host |
 | `platform`, `abi`, `strategy`, `fingerprint`, `scope` | The host the file is for |
 | `changed`, `warnings` | For a patch only: what changed, and what to review |
+| `upgrade` | Only when the patch carries packages: `message` says why, `carried_packages` lists them |
 | `defines` | Only when the patch changes or adds defines: their names, in `changed` and `added` |
 
 > **Note**: for a signed host on a machine without its private key, `patch` still exits with `0`, with `"file":null`. Check `file` in scripts, or set `FLUTTER_PATCHER_KEYS` in CI.
 
-**Warnings**: the patch is made, with these runtime limits; see [What can be patched](architecture.md#what-can-be-patched): `PATCH_NATIVE_ASSET_READER` (native code still reads the original assets), `PATCH_BACKGROUND_ENTRY` (a background entry point runs the original code), `PATCH_RESOURCE_SIZE` (patch assets stay in memory).
+**Warnings**: the patch is made, with these runtime limits; see [What can be patched](architecture.md#what-can-be-patched): `PATCH_NATIVE_ASSET_READER` (native code still reads the original assets), `PATCH_BACKGROUND_ENTRY` (a background entry point runs the original code), `PATCH_RESOURCE_SIZE` (patch assets stay in memory). `PATCH_SOURCE_POSITIONS_UNSUPPORTED` means the host is too old for line numbers, so the patch has none; `PATCH_FLUTTER_PACKAGES_KEPT` means the project uses a newer Flutter and the host keeps its own copy of the packages Flutter depends on.
 
 **Errors**: exit code `2`, with the JSON error on stderr; a rejected change adds `details`.
 
@@ -231,7 +233,7 @@ The output directory holds the patch file (named as in [Patch files](#patch-file
 | `PATCH_NATIVE_CHANGE` and other rejected changes | The change cannot be carried by a patch; see [What can be patched](architecture.md#what-can-be-patched) | Revert that part, or ship a store release |
 | `PATCH_DEFINE_UNREAD` | No Dart source reads a define you passed | Check its name |
 | `PATCH_BUILD_INPUTS_MISMATCH` | `--target` is not the host's entry file, or `pubspec.yaml` has a `version` and had none when the host was built | Drop `--target`; remove `version`, or release a new host |
-| `PATCH_BASELINE_INCOMPATIBLE` | The host was built with flutter_patcher 1.0 or with another Flutter version | Patch 1.0 hosts with flutter_patcher 1.0.0+1; select the host's Flutter with `--flutter-sdk` |
+| `PATCH_BASELINE_INCOMPATIBLE` | The host was built with flutter_patcher 1.0; `--flutter-sdk` names another version than the host's; or the project does not resolve with the host's Flutter | Patch 1.0 hosts with flutter_patcher 1.0.0+1; drop `--flutter-sdk`; otherwise follow `message` |
 
 ## publish
 
@@ -403,8 +405,8 @@ Every command follows the same convention: results go to stdout, warnings and pr
 
 | Case | stdout | stderr | Exit code |
 |---|---|---|---|
-| Success | One line of JSON. Exceptions: `serve` prints nothing, `doctor` prints a checklist unless `--json` is given, `keys export --base64` prints the key bundle | Warnings and progress | `0` |
-| `build`, `patch` or `baseline` fails | Nothing | One line of JSON with `command`, `status` (`failed`), `code` and `message`; `patch` adds `details` for a rejected change | `2` |
+| Success | One line of JSON. Exceptions: `patch` prints text in a terminal unless `--json` is given, `serve` prints nothing, `doctor` prints a checklist unless `--json` is given, `keys export --base64` prints the key bundle | Warnings and progress | `0` |
+| `build`, `patch` or `baseline` fails | Nothing | One line of JSON (`CODE: message` from `patch` in a terminal without `--json`) with `command`, `status` (`failed`), `code` and `message`; `patch` adds `details` for a rejected change | `2` |
 | Another command fails | Nothing | `CODE: message` | `2` |
 | A `doctor` check fails | The checklist, or the JSON report | `CODE: message` | `1` |
 | A command or option does not exist | Nothing | `USAGE_ERROR: message` | `2` |
@@ -416,7 +418,7 @@ Warnings print on stderr as `WARNING: <CODE>: <text>` and do not change the exit
 | Option | Commands | Description | Default |
 |---|---|---|---|
 | `--project <dir>` | All except `baseline` | The project directory | The current directory |
-| `--flutter-sdk <path>` | `build`, `patch`, `doctor` | The Flutter SDK to use | Flutter on `PATH` |
+| `--flutter-sdk <path>` | `build`, `patch`, `doctor` | The Flutter SDK to use. `patch` takes only the version that built the host | Flutter on `PATH`; when that is another version than the host's, `patch` uses its own copy of the right one and downloads it if missing |
 | `--offline` | `build`, `patch`, `doctor` | Uses only verified local caches and no network; `patch --offline` also reads the baseline from the local cache only | Off |
 | `--cache-dir <dir>` | `build`, `patch`, `doctor` | The cache directory; it must be under `~/.flutter_patcher` or the project's `.dart_tool/flutter_patcher` | `~/.flutter_patcher` |
 | `-h`, `--help` | All | Prints the command's options | |

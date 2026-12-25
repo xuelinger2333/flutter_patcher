@@ -15,21 +15,13 @@ You have apps built with flutter_patcher 1.0.0 in the store and are moving the p
 | CLI | Removed: `trust`, `publish --production` and `--request` (delete the file from the store instead), `keys import --rotate`, and the key roles `root` and `publisher` |
 | Version shown | `currentVersion` returns the file's sequence (`seq`) |
 
-## From 1.1.0 to 1.1.1
+## Within 1.1
 
-Apps shipped with 1.1.0 keep being patched with flutter_patcher 1.1.0: in that release's code, `pubspec.yaml` keeps depending on `flutter_patcher: 1.1.0`. The plugin is part of the host, so a patch made after upgrading the dependency fails with `PATCH_NATIVE_CHANGE`. The project, keys and store need no change, and the next `build` makes a 1.1.1 host.
+Upgrade flutter_patcher in `pubspec.yaml` and keep patching every app shipped with 1.1.0 or newer. Nothing else changes: not the project, the keys, the store or the shipped apps.
 
-## From 1.1.1 to 1.1.2
-
-Apps shipped with 1.1.1 keep being patched with flutter_patcher 1.1.1, for the same reason: their `pubspec.yaml` keeps depending on `flutter_patcher: 1.1.1`, or a patch fails with `PATCH_NATIVE_CHANGE`. The next `build` makes a 1.1.2 host, which has native code for `arm64-v8a` only: devices of other ABIs cannot install it.
-
-## From 1.1.2 to 1.1.3
-
-Apps shipped with 1.1.2 keep being patched with flutter_patcher 1.1.2, for the same reason: their `pubspec.yaml` keeps depending on `flutter_patcher: 1.1.2`, or a patch fails with `PATCH_NATIVE_CHANGE`. The next `build` makes a 1.1.3 host. A bytecode host keeps Flutter and its plugins whole from 1.1.3 on, so it is larger: see the [changelog](../CHANGELOG.md).
-
-## From 1.1.3 to 1.1.4
-
-Apps shipped with 1.1.3 keep being patched with flutter_patcher 1.1.3, for the same reason: their `pubspec.yaml` keeps depending on `flutter_patcher: 1.1.3`, or a patch fails with `PATCH_NATIVE_CHANGE`. The next `build` makes a 1.1.4 host. A 1.1.4 bytecode host keeps of pure-Dart dependencies only what the app uses; a patch that newly uses the rest carries those packages and is larger: see the [changelog](../CHANGELOG.md).
+- **Flutter**: the project may move to a newer Flutter too. `patch` compiles with the version that built the app, and downloads it once if this computer does not have it.
+- **What a shipped app keeps**: the flutter_patcher it was built with. APIs that a newer version adds, and fixes in its app code, reach phones with the next store release; fixes in `patch` apply at once.
+- **Native code**: a change in the app's own native code or in a plugin still needs a store release (`PATCH_NATIVE_CHANGE`). This includes the changes a Flutter upgrade makes in `android/` or `ios/`.
 
 ## Related
 

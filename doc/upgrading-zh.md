@@ -15,21 +15,13 @@
 | CLI | 已删除：`trust`、`publish --production` 与 `--request`（改为直接从存储中删除文件）、`keys import --rotate`，以及密钥角色 `root` 与 `publisher` |
 | 显示的版本 | `currentVersion` 返回文件的序号（`seq`） |
 
-## 从 1.1.0 升级到 1.1.1
+## 在 1.1 之间升级
 
-已用 1.1.0 上线的 App 继续用 flutter_patcher 1.1.0 打补丁：在该版本的代码中，`pubspec.yaml` 保持依赖 `flutter_patcher: 1.1.0`。插件是宿主的一部分，升级依赖之后为它打补丁会报 `PATCH_NATIVE_CHANGE`。项目、密钥和存储无需改动，下一次 `build` 生成 1.1.1 宿主。
+在 `pubspec.yaml` 中升级 flutter_patcher，就可以继续为所有用 1.1.0 或更新版本上线的 App 打补丁。项目、密钥、存储和已上线的 App 都不用动。
 
-## 从 1.1.1 升级到 1.1.2
-
-已用 1.1.1 上线的 App 继续用 flutter_patcher 1.1.1 打补丁，原因相同：在该版本的代码中，`pubspec.yaml` 保持依赖 `flutter_patcher: 1.1.1`，否则补丁报 `PATCH_NATIVE_CHANGE`。下一次 `build` 生成 1.1.2 宿主，它只含 `arm64-v8a` 的原生代码，其他架构的设备装不了。
-
-## 从 1.1.2 升级到 1.1.3
-
-已用 1.1.2 上线的 App 继续用 flutter_patcher 1.1.2 打补丁，原因相同：在该版本的代码中，`pubspec.yaml` 保持依赖 `flutter_patcher: 1.1.2`，否则补丁报 `PATCH_NATIVE_CHANGE`。下一次 `build` 生成 1.1.3 宿主。从 1.1.3 起字节码宿主完整保留 Flutter 和插件，体积会变大，见[更新日志](../CHANGELOG-zh.md)。
-
-## 从 1.1.3 升级到 1.1.4
-
-已用 1.1.3 上线的 App 继续用 flutter_patcher 1.1.3 打补丁，原因相同：在该版本的代码中，`pubspec.yaml` 保持依赖 `flutter_patcher: 1.1.3`，否则补丁报 `PATCH_NATIVE_CHANGE`。下一次 `build` 生成 1.1.4 宿主。1.1.4 的字节码宿主只保留纯 Dart 依赖中应用用到的部分，补丁新用到其余部分时会带上这些包，体积更大，见[更新日志](../CHANGELOG-zh.md)。
+- **Flutter**：项目也可以同时升级到更新的 Flutter。`patch` 用构建该 App 的版本编译，本机没有时会自动下载一次。
+- **已上线的 App 保留的部分**：它构建时的那份 flutter_patcher。新版本新增的 API 和 App 端代码的修复，随下一次商店版本到达手机；`patch` 的修复立即生效。
+- **原生代码**：改动 App 自己的原生代码或插件，仍然要发布商店版本（`PATCH_NATIVE_CHANGE`）。升级 Flutter 时对 `android/` 或 `ios/` 的改动也算在内。
 
 ## 相关
 
