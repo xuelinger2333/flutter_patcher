@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../baseline/store.dart' show serialized;
 import '../build/host_policy.dart' show scopeNamePattern;
 import '../core.dart';
+import '../s3.dart';
 import '../../patch_file.dart';
 
 class StoredObject {
@@ -52,16 +53,7 @@ class FilePublishStore implements PublishStore {
       serialized(root, () async {
         await rejectLinks(root);
         await Directory(root).create(recursive: true);
-        final path = p.join(root, '.publish.lock');
-        await rejectLinks(path);
-        final lock = await File(path).open(mode: FileMode.append);
-        await lock.lock(FileLock.blockingExclusive);
-        try {
-          return await action();
-        } finally {
-          await lock.unlock();
-          await lock.close();
-        }
+        return withFileLock(p.join(root, '.publish.lock'), action);
       });
   @override
   Future<StoredObject?> read(String name) async {
@@ -118,31 +110,16 @@ class S3PublishStore implements PublishStore {
   final String work;
   String get prefix =>
       '${uri.pathSegments.where((s) => s.isNotEmpty).join('/')}/';
-  Future<CommandResult> _call(String op, List<String> args) async {
-    final endpoint = commands.environment['FLUTTER_PATCHER_S3_ENDPOINT'];
-    if (endpoint != null) Downloads.validateUri(Uri.parse(endpoint));
-    try {
-      return await commands.runResult(
-        'aws',
-        [
-          if (endpoint != null) ...['--endpoint-url', endpoint],
-          's3api',
-          op,
-          '--bucket',
-          uri.host,
-          ...args,
-          '--output',
-          'json',
-        ],
-        extraEnvironment: {'AWS_PAGER': ''},
-      );
-    } catch (_) {
-      throw Failure(
-        'PUBLISH_STORE_UNAVAILABLE',
-        'AWS CLI operation unavailable',
-      );
-    }
-  }
+  Future<CommandResult> _call(String op, List<String> args) => s3api(
+    commands,
+    uri,
+    op,
+    [...args, '--output', 'json'],
+    unavailable: Failure(
+      'PUBLISH_STORE_UNAVAILABLE',
+      'AWS CLI operation unavailable',
+    ),
+  );
 
   void _success(CommandResult r) => require(
     r.exitCode == 0,
@@ -161,10 +138,7 @@ class S3PublishStore implements PublishStore {
       'bytes=0-$patchMaxBytes',
       destination,
     ]);
-    if (result.exitCode != 0 &&
-        RegExp(r'\((NoSuchKey|404)\)').hasMatch(result.stderr)) {
-      return null;
-    }
+    if (s3Missing(result)) return null;
     _success(result);
     final file = File(destination);
     try {

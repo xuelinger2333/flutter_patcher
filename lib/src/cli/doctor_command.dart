@@ -13,6 +13,7 @@ import 'baseline/split.dart';
 import 'baseline/store.dart';
 import 'keys/keyring.dart';
 import 'project.dart';
+import 'toolchain.dart';
 
 /// `doctor`: checks this machine can build and patch, and what the options
 /// name. The first failed check ends the run; the report lists every check.
@@ -136,29 +137,18 @@ class _Doctor {
     }, 'Cache path usable');
 
     await Directory(cache).create(recursive: true);
-    await rejectLinks(p.join(cache, 'doctor.lock'));
-    lock = await File(p.join(cache, 'doctor.lock')).open(mode: FileMode.append);
-    await lock!.lock(FileLock.blockingExclusive);
+    lock = await lockCache(cache);
   }
 
   /// The selected Flutter SDK, its engine and tools, and the managed SDK.
   Future<void> _toolchain() async {
-    final base = Uri.parse(args['artifacts-url'] as String);
-    final index = Uri.parse(args['index-url'] as String);
-    Downloads.validateUri(base);
-    Downloads.validateUri(index);
-    store = ArtifactStore(cache, base, index, downloads);
+    for (final option in ['artifacts-url', 'index-url']) {
+      Downloads.validateUri(Uri.parse(args[option] as String));
+    }
+    store = openArtifacts(args, cache, downloads);
     await check('flutter_sdk', () async {
-      final selected = await Directory(
-        findFlutter(args['flutter-sdk'] as String?),
-      ).resolveSymbolicLinks();
-      sdk = await identify(selected, commands);
-      require(
-        selected != p.join(cache, 'flutter', sdk.version),
-        'CONFIG_INVALID',
-        'Select your stock SDK, not the managed SDK that doctor modifies.',
-      );
-      report['sdk'] = {...sdk.toJson(), 'path': selected};
+      sdk = await selectSdk(args, cache, commands);
+      report['sdk'] = {...sdk.toJson(), 'path': sdk.root};
     }, 'Selected SDK identity verified');
     await check(
       'supported_version',
@@ -189,11 +179,7 @@ class _Doctor {
       sdk.version,
       engine['build_id'] as String,
     );
-    final tool = store.file(
-      sdk,
-      'tools',
-      'flutter_patcher_tools-${sdk.version}.dill',
-    );
+    final tool = store.tools(sdk);
     await check('tool_smoke', () async {
       final usage = await commands.run(sdk.dart, [tool, '--help']);
       final bytecode = await commands.run(sdk.dart, [

@@ -739,6 +739,10 @@ class ArtifactStore {
       ? p.join(root, 'artifacts', release.tag)
       : p.join(root, 'artifacts', release.tag, sdk.host.key);
 
+  /// The compile tools of the selected tools release.
+  String tools(SdkIdentity sdk) =>
+      file(sdk, 'tools', 'flutter_patcher_tools-${sdk.version}.dill');
+
   String file(SdkIdentity sdk, String kind, String name) {
     final release = _selected[kind];
     require(

@@ -5,7 +5,6 @@ import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
 import 'core.dart';
-import 'sdk/artifacts.dart';
 import 'sdk/host.dart';
 import 'sdk/environment.dart';
 import 'baseline/repository.dart';
@@ -19,6 +18,7 @@ import '../patch_file.dart';
 import 'patch/outputs.dart';
 import 'patch/package.dart' show newModuleId;
 import 'patch/pipeline.dart';
+import 'toolchain.dart';
 
 /// `patch`: the patch layer makes a draft from the source and the host's
 /// baseline, never touching a key; this command then seals it as the file
@@ -69,19 +69,8 @@ Future<int> patchCommand(ArgResults args) async {
     final versionCode =
         args['version-code'] as String? ?? await buildNumber(project);
     final abi = platform == 'ios' ? 'ios-arm64' : 'arm64-v8a';
-    await rejectLinks(p.join(cache, 'doctor.lock'));
-    lock = await File(p.join(cache, 'doctor.lock')).open(mode: FileMode.append);
-    await lock.lock(FileLock.blockingExclusive);
-    final sdk = await identify(
-      await Directory(findFlutter(args['flutter-sdk'] as String?))
-          .resolveSymbolicLinks(),
-      commands,
-    );
-    require(
-      sdk.root != p.join(cache, 'flutter', sdk.version),
-      'CONFIG_INVALID',
-      'Select the stock SDK',
-    );
+    lock = await lockCache(cache);
+    final sdk = await selectSdk(args, cache, commands);
     trace('identify sdk');
     final baselines = BaselineRepository(
       p.join(cache, 'baselines'),
@@ -143,12 +132,7 @@ Future<int> patchCommand(ArgResults args) async {
     await request.validate();
     // A patch uses the releases its host was built with, never newer ones,
     // but for a tools release the index replaces.
-    final store = ArtifactStore(
-      cache,
-      Uri.parse(args['artifacts-url'] as String),
-      Uri.parse(args['index-url'] as String),
-      Downloads(offline: offline),
-    );
+    final store = openArtifacts(args, cache, Downloads(offline: offline));
     await store.selectBuilt(builtWith(resolved), sdk.version);
     // The Android engine serves only SO rebuilds; an iOS patch needs none.
     final engine = platform == 'android'
@@ -167,7 +151,7 @@ Future<int> patchCommand(ArgResults args) async {
           commands,
           sdk,
           managed,
-          store.file(sdk, 'tools', 'flutter_patcher_tools-${sdk.version}.dill'),
+          store.tools(sdk),
           cache,
           baselines,
           engine: engine,

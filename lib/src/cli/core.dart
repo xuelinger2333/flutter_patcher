@@ -530,3 +530,22 @@ String _traceArgs(List<String> args) {
       .map((a) => a.length > 40 ? '…${a.substring(a.length - 30)}' : a);
   return shown.join(' ');
 }
+
+/// Opens [path] and waits for its exclusive lock, which other processes
+/// respect; closing the file releases it.
+Future<RandomAccessFile> lockFile(String path) async {
+  await rejectLinks(path);
+  final lock = await File(path).open(mode: FileMode.append);
+  await lock.lock(FileLock.blockingExclusive);
+  return lock;
+}
+
+Future<T> withFileLock<T>(String path, Future<T> Function() action) async {
+  final lock = await lockFile(path);
+  try {
+    return await action();
+  } finally {
+    await lock.unlock();
+    await lock.close();
+  }
+}

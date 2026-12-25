@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../core.dart';
+import '../s3.dart';
 import 'manifest.dart';
 
 abstract class BaselineStore {
@@ -100,10 +101,7 @@ class FileBaselineStore implements BaselineStore {
     final target = p.join(root, name),
         lockPath = p.join(root, '.baseline-store.lock');
     await rejectLinks(target);
-    await rejectLinks(lockPath);
-    final lock = await File(lockPath).open(mode: FileMode.append);
-    await lock.lock(FileLock.blockingExclusive);
-    try {
+    return withFileLock(lockPath, () async {
       if (await File(target).exists()) return false;
       final pending = temporaryName(target);
       await File(source).copy(pending);
@@ -113,10 +111,7 @@ class FileBaselineStore implements BaselineStore {
       );
       await File(pending).renameRetry(target);
       return true;
-    } finally {
-      await lock.unlock();
-      await lock.close();
-    }
+    });
   });
 }
 
@@ -228,7 +223,6 @@ class HttpBaselineStore implements BaselineStore {
   }
 }
 
-/// AWS CLI supplies its standard credential chain; secrets never enter arguments.
 /// Requires s3api put-object --if-none-match support; writes fail if unavailable.
 class S3BaselineStore implements BaselineStore {
   final Uri uri;
@@ -241,30 +235,17 @@ class S3BaselineStore implements BaselineStore {
       'Invalid S3 store URI.',
     );
   }
-  Future<CommandResult> call(String operation, List<String> args) async {
-    final endpoint = commands.environment['FLUTTER_PATCHER_S3_ENDPOINT'];
-    if (endpoint != null) Downloads.validateUri(Uri.parse(endpoint));
-    try {
-      return await commands.runResult(
-        executable,
-        [
-          if (endpoint != null) ...['--endpoint-url', endpoint],
-          's3api',
-          operation,
-          '--bucket',
-          uri.host,
-          ...args,
-        ],
-        code: 'BASELINE_STORE_UNREACHABLE',
-        extraEnvironment: {'AWS_PAGER': ''},
-      );
-    } catch (_) {
-      throw Failure(
-        'BASELINE_STORE_UNREACHABLE',
-        'AWS CLI could not run; configure its standard credentials.',
-      );
-    }
-  }
+  Future<CommandResult> call(String operation, List<String> args) => s3api(
+    commands,
+    uri,
+    operation,
+    args,
+    executable: executable,
+    unavailable: Failure(
+      'BASELINE_STORE_UNREACHABLE',
+      'AWS CLI could not run; configure its standard credentials.',
+    ),
+  );
 
   String key(String name) {
     objectName(name);
@@ -288,9 +269,7 @@ class S3BaselineStore implements BaselineStore {
       'bytes=0-1073741824',
       destination,
     ]);
-    if (r.exitCode != 0 && RegExp(r'\((NoSuchKey|404)\)').hasMatch(r.stderr)) {
-      return false;
-    }
+    if (s3Missing(r)) return false;
     require(r.exitCode == 0, 'BASELINE_STORE_UNREACHABLE', 'S3 GET failed.');
     valid(
       await File(destination).length() <= 1024 * 1024 * 1024,

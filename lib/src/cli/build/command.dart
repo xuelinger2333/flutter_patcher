@@ -7,7 +7,6 @@ import 'package:path/path.dart' as p;
 import '../core.dart';
 import '../crypto/ed25519.dart';
 import '../sdk/android.dart';
-import '../sdk/artifacts.dart';
 import '../sdk/host.dart';
 import '../sdk/environment.dart';
 import '../baseline/repository.dart';
@@ -16,6 +15,7 @@ import 'defines.dart';
 import 'pipeline.dart';
 import 'host_policy.dart';
 import '../project.dart';
+import '../toolchain.dart';
 
 Future<int> buildCommand(ArgResults args) async {
   RandomAccessFile? lock;
@@ -146,31 +146,15 @@ Future<int> buildCommand(ArgResults args) async {
       await Directory(baselineUri.toFilePath()).create(recursive: true);
     }
     await baselineStore.probe();
-    await rejectLinks(p.join(cache, 'doctor.lock'));
-    lock = await File(p.join(cache, 'doctor.lock')).open(mode: FileMode.append);
-    await lock.lock(FileLock.blockingExclusive);
-    final sdk = await identify(
-      await Directory(findFlutter(args['flutter-sdk'] as String?))
-          .resolveSymbolicLinks(),
-      commands,
-    );
-    require(
-      sdk.root != p.join(cache, 'flutter', sdk.version),
-      'CONFIG_INVALID',
-      'Select the stock Flutter SDK.',
-    );
+    lock = await lockCache(cache);
+    final sdk = await selectSdk(args, cache, commands);
     var aapt = '';
     if (platform == 'android') {
       final android = await resolveAndroidSdk(commands, host, sdk.flutter);
       checkJavaHome(host);
       aapt = await selectAapt(android, host);
     }
-    final artifacts = ArtifactStore(
-      cache,
-      Uri.parse(args['artifacts-url'] as String),
-      Uri.parse(args['index-url'] as String),
-      Downloads(offline: offline),
-    );
+    final artifacts = openArtifacts(args, cache, Downloads(offline: offline));
     // A new host uses the current releases; its baseline records them.
     await artifacts.selectCurrent(sdk.version);
     final engine = await artifacts.obtain(
@@ -189,7 +173,7 @@ Future<int> buildCommand(ArgResults args) async {
       commands,
       sdk,
       managed,
-      artifacts.file(sdk, 'tools', 'flutter_patcher_tools-${sdk.version}.dill'),
+      artifacts.tools(sdk),
       cache,
       aapt,
       engine,

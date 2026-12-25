@@ -87,16 +87,7 @@ class BaselineRepository {
         );
         await rejectLinks(cache);
         await Directory(cache).create(recursive: true);
-        final path = p.join(cache, '$key.lock');
-        await rejectLinks(path);
-        final lock = await File(path).open(mode: FileMode.append);
-        await lock.lock(FileLock.blockingExclusive);
-        try {
-          return await action();
-        } finally {
-          await lock.unlock();
-          await lock.close();
-        }
+        return withFileLock(p.join(cache, '$key.lock'), action);
       });
 
   /// A cache entry is used when it verifies and [accept]s it; with
